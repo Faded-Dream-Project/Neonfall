@@ -61,7 +61,7 @@ all: $(BIN)
 $(BIN): $(OBJ) $(RAYLIB_LIB)
 	$(CC) -o $@ $(OBJ) $(RAYLIB_LIBS) $(LDFLAGS)
 
-%.o: %.c
+%.o: %.c $(wildcard src/*.h)
 	$(CC) $(CFLAGS) $(RAYLIB_CFLAGS) -c $< -o $@
 
 # --- automatic raylib fetch + static build -----------------------------------
@@ -81,6 +81,7 @@ run: $(BIN)
 
 clean:
 	rm -f $(SRC:.c=.o) $(BIN) worlddump repro logotest
+	rm -f tests/*.o
 	@if [ -d .deps/raylib/src ]; then \
 	    $(MAKE) -C .deps/raylib/src clean > /dev/null 2>&1 || true; fi
 

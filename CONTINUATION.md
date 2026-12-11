@@ -13,7 +13,7 @@
 | M4 people | done: pool, sidewalks/plazas/highway strip, groups, 2-frame walk, umbrellas + breath puffs wired to env params (env feeds real values from M6) |
 | M5 billboards + news ticker | done: 6 billboard kinds + 2 in-world news screens, headline generator, scissor-clipped scrollers |
 | M6 environment toggles | done: tod/weather/season tables with smooth blends, auto-cycle, particles, blackout, glow + CRT toggles, keyboard shortcuts; verified by tests/scripts/analyze_env.py (7/7) |
-| M7 full HUD/minimap/boot/pause | not started (ESC still quits; replaced in M7) |
+| M7 full HUD/minimap/boot/pause | done: clock/env readouts, district+corp banner, ticker, minimap (click to jump), toggle panel, boot sequence, pause menu, H hide; ESC quits disabled (SetExitKey(KEY_NULL)) |
 | M8 polish/README/soak/push | README updated for 6.2; final polish/soak pending |
 
 ## How to build and test (works right now)
@@ -96,7 +96,11 @@ Zero warnings with `-Wall -Wextra` currently. Selftest tours all 12 districts
 - Screenshots under Xvfb/llvmpipe need the settle `WaitTime(0.06)` (already in
   main.c selftest); shot cadence is every 100 frames (`frame % 100 == 2`).
 - Window is 1280x720 at X screen (320,180); injected mouse coords are
-  window-local — translate (see `scripts/nf-test.sh`).
+  window-local — translate (see `tests/scripts/nf-test.sh`).
+- raylib default exit key IS Escape (WindowShouldClose) — disabled with
+  SetExitKey(KEY_NULL) since M7 owns ESC for the pause menu.
+- The Makefile rebuilds objects when any src/*.h changes; before that rule
+  existed, stale .o files with a mismatched App layout caused a segfault.
 - raylib has no `DrawLineStrip` batching issue but avoid redefining its
   `MAGENTA` (we renamed ours CUR_*).
 - TakeScreenshot (raylib 6.2): relative names are resolved against the

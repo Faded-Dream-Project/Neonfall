@@ -32,8 +32,10 @@ def bright(a):
     return int((a > 100).sum())
 
 def scan_osc(a):
-    """row-mean oscillation amplitude (CRT scanline signature)"""
-    rows = a.mean(axis=1)
+    """row-mean oscillation in the central city band (CRT scanline
+    signature), away from HUD elements"""
+    band = a[150:450, 100:800]
+    rows = band.mean(axis=1)
     d = np.abs(np.diff(rows))
     return float(d.mean())
 

@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 #include "app.h"
 #include "render.h"
+#include "hud.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,11 +53,13 @@ int main(int argc, char **argv) {
 
     InitWindow(NF_WINDOW_W, NF_WINDOW_H, NF_TITLE);
     SetWindowState(FLAG_WINDOW_RESIZABLE);
+    SetExitKey(KEY_NULL);   // ESC opens the pause menu instead (raylib default: quit)
     SetTargetFPS(NF_TARGET_FPS);
     HideCursor();
 
     cam_init(&app.cam);
     cursor_init(&app.cursor);
+    hud_init(&app.hud);
     app.traffic = traffic_create();
     app.people = people_create();
     app.bills = billboards_create(&app.world, app.seed);
@@ -76,7 +79,6 @@ int main(int argc, char **argv) {
     long frame = 0;
     while (!app.quit) {
         if (WindowShouldClose()) app.quit = true;
-        if (IsKeyPressed(KEY_ESCAPE)) app.quit = true;
 
         app.dt = GetFrameTime();
         if (app.dt > 0.05f) app.dt = 0.05f;   // clamp after stalls
@@ -105,6 +107,7 @@ int main(int argc, char **argv) {
         if (IsKeyPressed(KEY_X))     env_set_season(&app.env, SE_AUTUMN);
         if (IsKeyPressed(KEY_C))     env_set_season(&app.env, SE_WINTER);
         if (IsKeyPressed(KEY_G))     app.env.glowOn = !app.env.glowOn;
+
         if (IsKeyPressed(KEY_V))     app.env.crtOn = !app.env.crtOn;
         if (IsKeyPressed(KEY_B))     env_trigger_blackout(&app.env, &app.world, &app.cam);
 
@@ -114,8 +117,12 @@ int main(int argc, char **argv) {
         billboards_update(app.bills, &app.cam, app.screenW, app.screenH, app.dt);
         env_update(&app.env, &app.world, &app.cam, app.dt, app.time);
         cam_update(&app.cam, app.screenW, app.screenH, app.dt);
+        hud_update(&app.hud, &app);
+        app.hud.bootT += app.dt;
+
         Vector2 scrollDir = cam_scroll_dir(&app.cam);
-        cursor_update(&app.cursor, app.dt, false, scrollDir);
+        bool uiHover = app.hud.hover.width > 0.0f || app.hud.paused;
+        cursor_update(&app.cursor, app.dt, uiHover, scrollDir);
 
         // trace input state once a second while debugging
         NFDBG("t=%5.1f mouse=(%4.0f,%4.0f) cam=(%7.1f,%6.1f) v=(%6.1f,%6.1f) zoom=%.2f\n",
@@ -136,6 +143,7 @@ int main(int argc, char **argv) {
                             (unsigned long long)app.seed),
                  12, app.screenH - 26, 14, (Color){ 120, 200, 220, 200 });
 
+        hud_draw(&app.hud, &app);
         cursor_draw(&app.cursor, app.time, scrollDir);
         EndDrawing();
 
