@@ -108,6 +108,7 @@ src/
   render.c/h    layered draw with per-layer culling
   cursor.c/h    custom reticle
 tests/          worlddump (world dumper), repro (single-frame render), logotest
+tests/scripts/  headless test rig (Xvfb + xdotool helpers, screenshot analyzers)
 ```
 
 All state lives in one `App` struct passed by pointer; no globals. A fixed

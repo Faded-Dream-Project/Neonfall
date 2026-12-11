@@ -7,12 +7,14 @@
 | --- | --- |
 | M1 window/camera/cursor/FPS | done, committed, interaction-tested |
 | M2 world/districts/parallax/buildings/culling | done, committed, 12-district tour verified, deterministic |
-| M3 roads/street/highways/ramps | roads drawn; **traffic NOT yet wired in** |
+| M3 roads/highways/ramps + traffic (4 levels) | done, committed |
+| raylib 6.2 migration | done: auto-clone Makefile, version guard, regression-passed |
+| 0B housekeeping | done: tools untracked, tests/scripts/ in repo, foreground layer added |
 | M4 people | not started |
 | M5 billboards + news ticker | corps/logos exist (M2); billboards/ticker not started |
-| M6 environment toggles | not started |
-| M7 full HUD/minimap/boot/pause | not started |
-| M8 polish/README/soak/push | README is a stub; this file replaces the plan |
+| M6 environment toggles | interface staged (src/environment.h); implementation not started |
+| M7 full HUD/minimap/boot/pause | not started (ESC still quits; replaced in M7) |
+| M8 polish/README/soak/push | README updated for 6.2; final polish/soak pending |
 
 ## How to build and test (works right now)
 
