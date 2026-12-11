@@ -5,6 +5,9 @@
 
 #include "raylib.h"
 
+#include <stdio.h>
+#include <string.h>
+
 static const Corp CORP_TABLE[NF_CORP_COUNT] = {
     [CORP_AEGIS] = {
         "AEGIS DYNAMICS", "defence / aero",
@@ -50,6 +53,65 @@ static const Corp CORP_TABLE[NF_CORP_COUNT] = {
 
 const Corp *corps_get(int id) {
     return &CORP_TABLE[id < 0 || id >= NF_CORP_COUNT ? 0 : id];
+}
+
+// ---------------------------------------------------------------------------
+// Headline templates for the ambient news ticker. Fillers: {corp} {corp2}
+// {product} {n} {updown}. The rivalry is narrative only.
+static const char *HEADLINES[] = {
+    "{corp} unveils next-gen {product} in {n}B credit launch",
+    "PRICE WAR: {corp} undercuts {corp2} on {product} line",
+    "{corp} stock {updown} after quarterly report",
+    "MERGER TALKS: {corp} and {corp2} deny everything",
+    "{corp2} recalls {product} fleet over firmware glitch",
+    "{corp} announces {n}B credit vertical farm in {corp2} district",
+    "ANALYSTS: {corp} {updown} as {corp2} gains market share",
+    "{corp} tower wins neon design award, {corp2} fumes",
+    "GRID FAILURE: {corp} restores power to {n}k residents",
+    "{corp2} sues {corp} over patent on {product}",
+    "{corp} CEO promises the {product} of tomorrow, today",
+    "SHORTAGE: {product} supplies dwindle as {corp} hoards stock",
+    "{corp} denies rumors of secret {product} lab in {corp2} ward",
+    "{n}B credit contract: {corp} picked over {corp2} for city retrofit",
+};
+#define HEADLINE_COUNT ((int)(sizeof(HEADLINES) / sizeof(HEADLINES[0])))
+
+static const char *PRODUCTS[] = {
+    "cortical stack", "hover-fleet", "synth-liver", "neon coolant",
+    "gene-tweaked rice", "civic drones", "memory plex", "orbital lift",
+    "data-shrine", "rain filtration", "prosthetic spine", "holo-ads",
+};
+#define PRODUCT_COUNT ((int)(sizeof(PRODUCTS) / sizeof(PRODUCTS[0])))
+
+void corps_next_headline(Rng *r, char *out, int n) {
+    if (n <= 0) return;
+    const char *tpl = HEADLINES[rng_u32(r, 0, (u32)HEADLINE_COUNT - 1)];
+    int a = (int)rng_u32(r, 0, NF_CORP_COUNT - 1);
+    int b = (int)rng_u32(r, 0, NF_CORP_COUNT - 1);
+    if (b == a) b = (a + 1) % NF_CORP_COUNT;
+    const char *corp1 = CORP_TABLE[a].name;
+    const char *corp2 = CORP_TABLE[b].name;
+    const char *prod = PRODUCTS[rng_u32(r, 0, (u32)PRODUCT_COUNT - 1)];
+    char nb[8];
+    snprintf(nb, sizeof(nb), "%u", rng_u32(r, 2, 48));
+    const char *ud = rng_chance(r, 0.5f) ? "up 3.2%" : "down 1.8%";
+
+    int o = 0;
+    for (const char *p = tpl; *p && o < n - 1; p++) {
+        if (*p != '{') { out[o++] = *p; continue; }
+        const char *end = strchr(p, '}');
+        if (!end) break;
+        size_t len = (size_t)(end - p - 1);
+        const char *sub = "";
+        if (len == 4 && strncmp(p + 1, "corp", 4) == 0) sub = corp1;
+        else if (len == 5 && strncmp(p + 1, "corp2", 5) == 0) sub = corp2;
+        else if (len == 7 && strncmp(p + 1, "product", 7) == 0) sub = prod;
+        else if (len == 1 && p[1] == 'n') sub = nb;
+        else if (len == 6 && strncmp(p + 1, "updown", 6) == 0) sub = ud;
+        while (*sub && o < n - 1) out[o++] = *sub++;
+        p = end;
+    }
+    out[o] = '\0';
 }
 
 void corps_draw_logo(int id, f32 x, f32 y, f32 size, Color tint, f32 glow) {

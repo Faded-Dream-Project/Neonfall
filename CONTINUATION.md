@@ -11,7 +11,7 @@
 | raylib 6.2 migration | done: auto-clone Makefile, version guard, regression-passed |
 | 0B housekeeping | done: tools untracked, tests/scripts/ in repo, foreground layer added |
 | M4 people | done: pool, sidewalks/plazas/highway strip, groups, 2-frame walk, umbrellas + breath puffs wired to env params (env feeds real values from M6) |
-| M5 billboards + news ticker | corps/logos exist (M2); billboards/ticker not started |
+| M5 billboards + news ticker | done: 6 billboard kinds + 2 in-world news screens, headline generator, scissor-clipped scrollers |
 | M6 environment toggles | interface staged (src/environment.h); implementation not started |
 | M7 full HUD/minimap/boot/pause | not started (ESC still quits; replaced in M7) |
 | M8 polish/README/soak/push | README updated for 6.2; final polish/soak pending |

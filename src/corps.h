@@ -50,4 +50,9 @@ const Corp *corps_get(int id);            // id in [0, NF_CORP_COUNT)
 // tint.a == 0 uses the corp's own logo color.
 void corps_draw_logo(int id, f32 x, f32 y, f32 size, Color tint, f32 glow);
 
+// Fictional corporate-rivalry headline for the news ticker. Fills `out`
+// (n bytes) from a template with random corps/products/figures. Purely
+// narrative flavor — nothing here is simulated anywhere.
+void corps_next_headline(Rng *r, char *out, int n);
+
 #endif // NF_CORPS_H

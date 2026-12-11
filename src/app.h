@@ -11,6 +11,7 @@
 #include "cursor.h"
 #include "traffic.h"
 #include "people.h"
+#include "billboards.h"
 #include "world.h"
 
 // Debug: NF_DEBUG_INPUT=1 prints per-second input state (test rig only).
@@ -33,6 +34,7 @@ typedef struct App {
     CursorState cursor;
     Traffic *traffic;
     People *people;
+    Billboards *bills;
     World world;
 
     // --- self-test harness (--selftest FRAMES OUTDIR) ----------------------
