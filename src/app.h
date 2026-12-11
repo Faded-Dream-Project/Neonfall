@@ -9,6 +9,7 @@
 #include "config.h"
 #include "camera.h"
 #include "cursor.h"
+#include "world.h"
 
 // Debug: NF_DEBUG_INPUT=1 prints per-second input state (test rig only).
 #ifdef NF_DEBUG_INPUT
@@ -28,6 +29,7 @@ typedef struct App {
 
     CameraState cam;
     CursorState cursor;
+    World world;
 
     // --- self-test harness (--selftest FRAMES OUTDIR) ----------------------
     int  selftestFrames;    // <0 = run forever

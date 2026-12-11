@@ -2,6 +2,7 @@
 // main.c — init, argument parsing, main loop.
 // ---------------------------------------------------------------------------
 #include "app.h"
+#include "render.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,13 +10,6 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-
-// Debug tracing of every distinct input sample (test rig only).
-#ifdef NF_DEBUG_INPUT
-#define NFDBG(...) printf(__VA_ARGS__)
-#else
-#define NFDBG(...) ((void)0)
-#endif
 
 static void print_help(void) {
     printf("NEONFALL %s — ambient cyberpunk city diorama\n\n", NF_VERSION);
@@ -41,68 +35,6 @@ static void parse_args(App *app, int argc, char **argv) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Placeholder scene (milestone 1): a dark sky plus stateless parallax bands so
-// camera motion, zoom and clamping are visible. Replaced by the real world
-// renderer in milestone 2.
-// ---------------------------------------------------------------------------
-static void draw_placeholder(App *app) {
-    CameraState *c = &app->cam;
-    int w = app->screenW, h = app->screenH;
-
-    // sky
-    DrawRectangleGradientV(0, 0, w, h, (Color){ 8, 6, 20, 255 }, (Color){ 40, 10, 50, 255 });
-
-    // parallax silhouette bands: shape from a position hash, so they are
-    // infinite and stable without any stored state
-    for (int layer = 0; layer < 3; layer++) {
-        f32 p = layer == 0 ? NF_PARALLAX_SKYLINE : (layer == 1 ? NF_PARALLAX_DISTANT : NF_PARALLAX_MID);
-        WorldRect vis = cam_visible_rect(c, p, w, h);
-        f32 cell = 140.0f - layer * 30.0f;
-        i32 i0 = (i32)floorf(vis.x / cell) - 1;
-        i32 i1 = (i32)ceilf((vis.x + vis.w) / cell) + 1;
-        f32 alpha = 90 + layer * 45;
-        Color col = layer == 0 ? (Color){ 14, 10, 30, 255 }
-                  : layer == 1 ? (Color){ 22, 14, 44, 255 }
-                               : (Color){ 34, 20, 60, 255 };
-        col.a = (u8)alpha;
-        f32 baseY = h * (0.55f + layer * 0.08f);
-        for (i32 i = i0; i <= i1; i++) {
-            u32 hash = nf_hash_u32((u32)(i * 7 + layer * 131));
-            f32 bw = cell * (0.55f + (hash & 15) / 24.0f);
-            f32 bh = (60.0f + (hash >> 4 & 255) * 0.9f) * (0.6f + layer * 0.3f);
-            f32 lx = i * cell - vis.x;     // layer x -> screen x
-            f32 sx = lx * c->zoom + w * 0.5f;
-            DrawRectangle((int)sx, (int)(baseY - bh * c->zoom), (int)(bw * c->zoom) + 1,
-                          (int)(bh * c->zoom) + 2, col);
-        }
-    }
-
-    // world-space ground band + grid (main layer, p = 1)
-    WorldRect vis = cam_visible_rect(c, 1.0f, w, h);
-    Vector2 g0 = cam_world_to_screen(c, (Vector2){ vis.x, NF_Y_STREET }, w, h);
-    Vector2 g1 = cam_world_to_screen(c, (Vector2){ vis.x + vis.w, NF_Y_STREET + NF_STREET_THICK }, w, h);
-    DrawRectangle((int)g0.x, (int)g0.y, (int)(g1.x - g0.x), (int)(g1.y - g0.y),
-                  (Color){ 18, 16, 26, 255 });
-
-    // vertical grid every 500 px, brighter every 5000 px (district scale)
-    i32 i0 = (i32)floorf(vis.x / 500.0f) - 1;
-    i32 i1 = (i32)ceilf((vis.x + vis.w) / 500.0f) + 1;
-    for (i32 i = i0; i <= i1; i++) {
-        Vector2 a = cam_world_to_screen(c, (Vector2){ i * 500.0f, vis.y }, w, h);
-        Vector2 b = cam_world_to_screen(c, (Vector2){ i * 500.0f, vis.y + vis.h }, w, h);
-        bool major = (i % 10 == 0);
-        DrawLine((int)a.x, (int)a.y, (int)b.x, (int)b.y,
-                 major ? (Color){ 90, 240, 255, 120 } : (Color){ 60, 120, 150, 40 });
-    }
-
-    // world bounds
-    Vector2 bl = cam_world_to_screen(c, (Vector2){ 0, 0 }, w, h);
-    Vector2 tr = cam_world_to_screen(c, (Vector2){ NF_WORLD_W, NF_WORLD_H }, w, h);
-    DrawRectangleLines((int)bl.x, (int)bl.y, (int)(tr.x - bl.x), (int)(tr.y - bl.y),
-                       (Color){ 255, 60, 180, 200 });
-}
-
 int main(int argc, char **argv) {
     App app = {0};
     app.seed = 0;
@@ -125,6 +57,7 @@ int main(int argc, char **argv) {
 
     cam_init(&app.cam);
     cursor_init(&app.cursor);
+    world_generate(&app.world, app.seed);
     app.screenW = GetScreenWidth();
     app.screenH = GetScreenHeight();
 
@@ -163,7 +96,7 @@ int main(int argc, char **argv) {
 
         BeginDrawing();
         ClearBackground(BLACK);
-        draw_placeholder(&app);
+        render_world(&app);
 
         // --- minimal HUD (FPS + camera readout; full HUD is a later milestone)
         if (app.showFps) {
@@ -179,15 +112,33 @@ int main(int argc, char **argv) {
 
         frame++;
         if (app.selftestFrames >= 0) {
+            // Self-test world tour: every 300 frames jump to the next district
+            // (exercises culling at wildly different spots), slow-pan between
+            // jumps, and breathe the zoom for layer coverage.
+            app.cam.x += 120.0f * app.dt;
+            app.cam.targetZoom = 0.82f + 0.46f * sinf(app.time * 0.21f);
+            if (frame % 300 == 0) {
+                int di = (frame / 300) % app.world.districtCount;
+                const District *d = &app.world.districts[di];
+                app.cam.x = (d->x0 + d->x1) * 0.5f;
+                app.cam.y = NF_Y_STREET - 360.0f;
+                app.cam.targetZoom = 0.9f;
+                app.cam.zoom = 0.9f;
+            }
             if (frame >= app.selftestFrames) app.quit = true;
-            if (frame % 120 == 1) {
+            if (frame % 100 == 2) {
+                // llvmpipe/Xvfb buffer readback needs a settle beat before it
+                // is reliable; harmless on real hardware (selftest mode only)
+                WaitTime(0.06);
                 char name[64];
                 snprintf(name, sizeof(name), "shot_%05ld.png", frame);
                 TakeScreenshot(name);
+                printf("SHOT %s cam=(%.0f,%.0f) zoom=%.2f\n", name, app.cam.x, app.cam.y, app.cam.zoom);
             }
         }
     }
 
     CloseWindow();
+    world_free(&app.world);
     return 0;
 }

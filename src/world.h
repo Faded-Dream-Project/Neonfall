@@ -1,0 +1,82 @@
+// ---------------------------------------------------------------------------
+// world.h — the generated city: districts, buildings, parallax layers.
+// ---------------------------------------------------------------------------
+#ifndef NF_WORLD_H_
+#define NF_WORLD_H_
+
+#include "corps.h"
+#include "util.h"
+
+// ---------------------------------------------------------------------------
+// Districts: horizontal strips of the world. Each owns a corporation, a
+// palette and architecture style parameters.
+typedef struct District {
+    u8 corpIndex;               // owning corporation
+    char name[NF_STRING_MAX];
+    f32 x0, x1;                 // world-x range
+    // palette
+    Color neonA, neonB;         // district neon accents (corp-tinted)
+    Color facade[3];            // building facade tones (dark)
+    Color windowTint;           // lit window color
+    f32 windowDensity;          // 0.2 .. 0.6 lit fraction at night
+    f32 towerChance;            // skyline height character multiplier
+    u8 style;                   // architecture style flavor (0..3)
+    f32 plazaChance;            // chance of a plaza gap between buildings
+    u32 billboardSeed;          // seeds billboard placement variety (M5)
+} District;
+
+// ---------------------------------------------------------------------------
+// Buildings: main street layer, sorted by x. Deterministic per-building
+// details hang off `seed`.
+typedef struct Building {
+    f32 x, y, w, h;             // y = top
+    u8 district;                // owning district index
+    u32 seed;                   // stable detail seed (windows, roofs, tiers)
+    bool isMega;                // megatower (3 tiers, big logo)
+    bool hasNeon;               // neon edge strips
+    u8 neonColorIdx;            // 0 = neonA, 1 = neonB
+    bool logoSide;              // corp logo on the facade
+    u8 tiers;                   // extra setback tiers (0..2)
+    u8 roofKind;                // rooftop detail variant
+    i16 billboardIdx;           // billboard slot (filled by M5, -1 = none)
+} Building;
+
+// ---------------------------------------------------------------------------
+// Parallax silhouette layers (skyline / distant / mid). Each layer is a list
+// of simple towers in the layer's own coordinate space (it scrolls at its
+// parallax rate). Items are sorted by x for binary-search culling.
+typedef struct SilItem {
+    f32 x, y, w, h;             // y = top of the shape
+    u8 kind;                    // 0 block, 1 tower, 2 mega, 3 spire
+    u8 corpTint;                // subtle corp tint index, 255 = none
+    u32 seed;                   // stable detail seed (windows, beacons)
+} SilItem;
+
+typedef struct SilLayer {
+    SilItem *items;
+    int count;
+    f32 parallax;               // scroll rate
+    f32 baseY;                  // layer-space y of the ground line
+} SilLayer;
+
+// ---------------------------------------------------------------------------
+// The whole world. All arrays are allocated once at generation and freed in
+// world_free(); nothing is allocated per frame.
+typedef struct World {
+    u64 seed;
+    District districts[NF_DISTRICT_COUNT];
+    int districtCount;
+
+    Building *buildings;        // main street layer, sorted by x
+    int buildingCount;
+
+    SilLayer skyline, distant, mid;
+} World;
+
+void world_generate(World *w, u64 seed);
+void world_free(World *w);
+
+// district index containing world-x (last district owns the tail)
+int world_district_at(const World *w, f32 x);
+
+#endif // NF_WORLD_H_

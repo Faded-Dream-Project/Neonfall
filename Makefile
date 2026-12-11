@@ -57,7 +57,7 @@ run: $(BIN)
 	./$(BIN)
 
 clean:
-	rm -f $(SRC:.c=.o) $(BIN)
+	rm -f $(SRC:.c=.o) $(BIN) worlddump
 	@if [ -d third_party/raylib/src ]; then \
 	    $(MAKE) -C third_party/raylib/src clean > /dev/null 2>&1 || true; fi
 
@@ -66,3 +66,9 @@ distclean: clean
 	rm -rf third_party/sysroot third_party/debs
 
 .PHONY: all run clean distclean
+
+# --- world dump debug tool (not part of the app) ----------------------------
+WORLDDUMP_OBJ = $(filter-out src/main.o,$(OBJ))
+worlddump: tests/worlddump.c $(WORLDDUMP_OBJ) $(RAYLIB_LIB)
+	$(CC) $(CFLAGS) $(RAYLIB_CFLAGS) -Isrc tests/worlddump.c $(WORLDDUMP_OBJ) \
+	    $(RAYLIB_LIBS) -o $@

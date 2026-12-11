@@ -15,7 +15,8 @@
 
 #define CUR_CYAN     ((Color){ 90, 240, 255, 255 })
 #define CUR_MAGENTA  ((Color){ 255, 60, 180, 255 })
-#define WHITEISH     ((Color){ 220, 250, 255, 255 })
+#define CUR_WHITEISH ((Color){ 220, 250, 255, 255 })
+
 
 static Vector2 bracket[4][2] = {
     { { -1, -1 }, { 1, -1 } },
@@ -66,7 +67,7 @@ void cursor_update(CursorState *cs, f32 dt, bool uiHover, Vector2 scrollDir) {
 }
 
 void cursor_draw(const CursorState *cs, f32 time, Vector2 scrollDir) {
-    Color accent = nf_lerp_color(CYAN, MAGENTA, cs->pulse);
+    Color accent = nf_lerp_color(CUR_CYAN, CUR_MAGENTA, cs->pulse);
 
     // --- afterimage trail ---------------------------------------------------
     for (int i = NF_CURSOR_TRAIL - 1; i >= 1; i--) {
@@ -76,14 +77,14 @@ void cursor_draw(const CursorState *cs, f32 time, Vector2 scrollDir) {
         // glitch: jitter old positions horizontally
         Vector2 p = cs->trail[i];
         if (((i * 7 + (int)(time * 24.0f)) & 15) == 0) p.x += ((i % 2) ? 3.0f : -3.0f);
-        DrawCircleLines((int)p.x, (int)p.y, 4.0f + i * 0.8f, nf_fade(CYAN, alpha));
+        DrawCircleLines((int)p.x, (int)p.y, 4.0f + i * 0.8f, nf_fade(CUR_CYAN, alpha));
     }
 
     // --- click ripple ---------------------------------------------------------
     if (cs->clickRipple >= 0.0f) {
         f32 t = cs->clickRipple;
         DrawCircleLines((int)cs->ripplePos.x, (int)cs->ripplePos.y,
-                        6.0f + t * 26.0f, nf_fade(WHITEISH, (u8)(160.0f * (1.0f - t))));
+                        6.0f + t * 26.0f, nf_fade(CUR_WHITEISH, (u8)(160.0f * (1.0f - t))));
         DrawCircleLines((int)cs->ripplePos.x, (int)cs->ripplePos.y,
                         3.0f + t * 16.0f, nf_fade(accent, (u8)(140.0f * (1.0f - t))));
     }
@@ -96,7 +97,7 @@ void cursor_draw(const CursorState *cs, f32 time, Vector2 scrollDir) {
     f32 base = 15.0f + hover * 5.0f + sinf(time * 6.0f) * 1.2f;
 
     DrawCircleLines((int)px, (int)py, base * 1.7f, nf_fade(accent, 46));
-    DrawCircleLines((int)px, (int)py, base * 1.25f, nf_fade(CYAN, 90));
+    DrawCircleLines((int)px, (int)py, base * 1.25f, nf_fade(CUR_CYAN, 90));
 
     // rotating corner brackets
     for (int k = 0; k < 4; k++) {
@@ -116,9 +117,9 @@ void cursor_draw(const CursorState *cs, f32 time, Vector2 scrollDir) {
         Vector2 d = { cosf(ang), sinf(ang) };
         Vector2 p1 = { px + d.x * snap, py + d.y * snap };
         Vector2 p2 = { px + d.x * (snap + 6.0f), py + d.y * (snap + 6.0f) };
-        DrawLineEx(p1, p2, 1.4f, WHITEISH);
+        DrawLineEx(p1, p2, 1.4f, CUR_WHITEISH);
     }
-    DrawPixel((int)px, (int)py, WHITEISH);
+    DrawPixel((int)px, (int)py, CUR_WHITEISH);
     if (cs->clicking) {
         DrawCircle((int)px, (int)py, 3.0f, nf_fade(accent, 200));
     }
@@ -136,28 +137,28 @@ void cursor_draw(const CursorState *cs, f32 time, Vector2 scrollDir) {
             if (scrollDir.x > 0.2f) {  // right edge, chevrons pointing right
                 f32 x = w - 40.0f - off;
                 for (int s = 0; s < 10; s++)
-                    DrawLine((int)x - s, (int)(h / 2 - 10 + s), (int)x - s, (int)(h / 2 + 10 - s), nf_fade(CYAN, (u8)(a * (1.0f - s / 12.0f))));
+                    DrawLine((int)x - s, (int)(h / 2 - 10 + s), (int)x - s, (int)(h / 2 + 10 - s), nf_fade(CUR_CYAN, (u8)(a * (1.0f - s / 12.0f))));
             }
             if (scrollDir.x < -0.2f) {  // left edge
                 f32 x = 40.0f + off;
                 for (int s = 0; s < 10; s++)
-                    DrawLine((int)x + s, (int)(h / 2 - 10 + s), (int)x + s, (int)(h / 2 + 10 - s), nf_fade(CYAN, (u8)(a * (1.0f - s / 12.0f))));
+                    DrawLine((int)x + s, (int)(h / 2 - 10 + s), (int)x + s, (int)(h / 2 + 10 - s), nf_fade(CUR_CYAN, (u8)(a * (1.0f - s / 12.0f))));
             }
             if (scrollDir.y > 0.2f) {   // bottom edge
                 f32 y = h - 40.0f - off;
                 for (int s = 0; s < 10; s++)
-                    DrawLine((int)(w / 2 - 10 + s), (int)y - s, (int)(w / 2 + 10 - s), (int)y - s, nf_fade(CYAN, (u8)(a * (1.0f - s / 12.0f))));
+                    DrawLine((int)(w / 2 - 10 + s), (int)y - s, (int)(w / 2 + 10 - s), (int)y - s, nf_fade(CUR_CYAN, (u8)(a * (1.0f - s / 12.0f))));
             }
             if (scrollDir.y < -0.2f) {  // top edge
                 f32 y = 40.0f + off;
                 for (int s = 0; s < 10; s++)
-                    DrawLine((int)(w / 2 - 10 + s), (int)y + s, (int)(w / 2 + 10 - s), (int)y + s, nf_fade(CYAN, (u8)(a * (1.0f - s / 12.0f))));
+                    DrawLine((int)(w / 2 - 10 + s), (int)y + s, (int)(w / 2 + 10 - s), (int)y + s, nf_fade(CUR_CYAN, (u8)(a * (1.0f - s / 12.0f))));
             }
         }
         // soft glow bar on the engaged border
-        if (scrollDir.x > 0.2f) DrawRectangle(w - 5, 0, 5, h, nf_fade(CYAN, 26));
-        if (scrollDir.x < -0.2f) DrawRectangle(0, 0, 5, h, nf_fade(CYAN, 26));
-        if (scrollDir.y > 0.2f) DrawRectangle(0, h - 5, w, 5, nf_fade(CYAN, 26));
-        if (scrollDir.y < -0.2f) DrawRectangle(0, 0, w, 5, nf_fade(CYAN, 26));
+        if (scrollDir.x > 0.2f) DrawRectangle(w - 5, 0, 5, h, nf_fade(CUR_CYAN, 26));
+        if (scrollDir.x < -0.2f) DrawRectangle(0, 0, 5, h, nf_fade(CUR_CYAN, 26));
+        if (scrollDir.y > 0.2f) DrawRectangle(0, h - 5, w, 5, nf_fade(CUR_CYAN, 26));
+        if (scrollDir.y < -0.2f) DrawRectangle(0, 0, w, 5, nf_fade(CUR_CYAN, 26));
     }
 }
