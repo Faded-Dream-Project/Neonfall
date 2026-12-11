@@ -1,0 +1,39 @@
+// ---------------------------------------------------------------------------
+// app.h — the central App struct: every subsystem owns state in here and
+// receives it by pointer, no globals.
+// ---------------------------------------------------------------------------
+#ifndef NF_APP_H
+#define NF_APP_H
+
+#include "util.h"
+#include "config.h"
+#include "camera.h"
+#include "cursor.h"
+
+// Debug: NF_DEBUG_INPUT=1 prints per-second input state (test rig only).
+#ifdef NF_DEBUG_INPUT
+#define NFDBG(...) printf(__VA_ARGS__)
+#else
+#define NFDBG(...) ((void)0)
+#endif
+
+typedef struct App {
+    u64 seed;               // world seed (printed at startup)
+    f32 time;               // seconds since start
+    f32 dt;                 // last frame delta (clamped)
+    int screenW, screenH;
+
+    bool quit;
+    bool showFps;
+
+    CameraState cam;
+    CursorState cursor;
+
+    // --- self-test harness (--selftest FRAMES OUTDIR) ----------------------
+    int  selftestFrames;    // <0 = run forever
+    int  selftestShotEvery; // take a screenshot every N frames
+    char selftestDir[256];
+    bool debugInput;         // --debug-input: log mouse/key/wheel state
+} App;
+
+#endif // NF_APP_H

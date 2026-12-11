@@ -1,0 +1,15 @@
+# Neonfall build artifacts
+neonfall
+*.o
+*.a
+*.d
+*.exe
+
+# Screenshot / self-test output
+shots/
+
+# Local sysroot fetched for this sandbox (only needed where system X/GL dev
+# headers are unavailable; a normal Debian build box does not need it)
+third_party/sysroot/
+third_party/debs/
+shot_*.png
