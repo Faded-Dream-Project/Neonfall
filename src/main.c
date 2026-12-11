@@ -57,6 +57,7 @@ int main(int argc, char **argv) {
 
     cam_init(&app.cam);
     cursor_init(&app.cursor);
+    app.traffic = traffic_create();
     world_generate(&app.world, app.seed);
     app.screenW = GetScreenWidth();
     app.screenH = GetScreenHeight();
@@ -84,6 +85,7 @@ int main(int argc, char **argv) {
         if (IsKeyPressed(KEY_F)) app.showFps = !app.showFps;
         if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
 
+        traffic_update(app.traffic, &app.world, &app.cam, app.screenW, app.screenH, app.dt);
         cam_update(&app.cam, app.screenW, app.screenH, app.dt);
         Vector2 scrollDir = cam_scroll_dir(&app.cam);
         cursor_update(&app.cursor, app.dt, false, scrollDir);
@@ -138,6 +140,7 @@ int main(int argc, char **argv) {
         }
     }
 
+    traffic_destroy(app.traffic);
     CloseWindow();
     world_free(&app.world);
     return 0;

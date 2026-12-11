@@ -9,6 +9,7 @@
 #include "config.h"
 #include "camera.h"
 #include "cursor.h"
+#include "traffic.h"
 #include "world.h"
 
 // Debug: NF_DEBUG_INPUT=1 prints per-second input state (test rig only).
@@ -29,6 +30,7 @@ typedef struct App {
 
     CameraState cam;
     CursorState cursor;
+    Traffic *traffic;
     World world;
 
     // --- self-test harness (--selftest FRAMES OUTDIR) ----------------------

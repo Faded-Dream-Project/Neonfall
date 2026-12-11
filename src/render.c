@@ -7,6 +7,8 @@
 
 #include "app.h"
 #include "buildings.h"
+#include "roads.h"
+#include "traffic.h"
 #include "raylib.h"
 
 // ---------------------------------------------------------------------------
@@ -126,6 +128,7 @@ void render_world(App *app) {
     draw_sil_layer(&app->world.skyline, &app->cam, app->screenW, app->screenH, false, app->time);
     draw_sil_layer(&app->world.distant, &app->cam, app->screenW, app->screenH, true, app->time);
     draw_sil_layer(&app->world.mid, &app->cam, app->screenW, app->screenH, true, app->time);
+    roads_draw(&app->world, &app->cam, app->screenW, app->screenH, app->time);
     buildings_draw(&app->world, &app->cam, app->screenW, app->screenH, app->time, 1.0f);
-    draw_street(&app->cam, app->screenW, app->screenH);
+    traffic_draw(app->traffic, &app->world, &app->cam, app->screenW, app->screenH, app->time, 1.0f);
 }
