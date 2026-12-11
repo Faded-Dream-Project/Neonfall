@@ -2,114 +2,148 @@
 
 An ambient, pannable, procedurally generated **2D cyberpunk city diorama**.
 No player, no score, no win or lose — a huge living postcard you explore with
-the mouse. Built in C11 with raylib, fully procedural (no asset files),
-deterministic from a seed.
-
-**Status: core milestones 1-3 complete** (world, districts, parallax,
-buildings, roads, traffic). The environment toggles, pedestrians, animated
-billboards, news ticker and full HUD are specified in `CONTINUATION.md` and
-not yet implemented — see "What is not finished yet" below.
+the mouse and reshape with environment toggles. C11 + raylib, fully
+procedural (no asset files), and deterministic from a seed.
 
 ## Build & run
 
 ```sh
-make         # build the program
-make run     # build and run
-make tools   # build the debug tools (worlddump, repro, logotest)
-make clean   # remove artifacts
+make          # build the program
+make run      # build + run
+make tools    # build debug tools (worlddump, repro, logotest)
+make clean    # remove artifacts
+make distclean  # also remove the fetched raylib and the local sysroot
 ```
 
-Requires Debian Linux 64-bit, gcc, GNU make, git, and — for the automatic
-raylib build below — the X11/OpenGL dev packages
-(`libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libgl-dev libglx-dev`).
+Requirements: Debian Linux 64-bit, gcc, GNU make, git, and — when raylib is
+built automatically, see below — the X11/OpenGL dev packages:
 
-**Raylib policy** (raylib is zlib-licensed and fetched at build time —
-nothing is vendored in this repo): if a system raylib >= `RAYLIB_VERSION`
-(currently 6.2, pinned in the Makefile) is found via pkg-config, it is used
-directly; otherwise the Makefile clones raylib at that tag into the
-git-ignored `.deps/raylib` directory, builds it as a static library and
-links against that. A compile-time guard in `src/config.h` rejects anything
-older than 6.2.
+```
+libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libgl-dev libglx-dev
+```
+
+**Raylib policy** (nothing raylib-related is committed; raylib is
+zlib-licensed and fetched at build time): if a system raylib >=
+`RAYLIB_VERSION` — currently **6.2**, pinned in the Makefile — is found via
+pkg-config, it is used directly; otherwise the Makefile clones raylib at
+that tag into the git-ignored `.deps/raylib` and builds it as a static
+library automatically (first build only). A compile-time guard in
+`src/config.h` rejects anything older than 6.2. Bump raylib by changing
+`RAYLIB_VERSION ?= x.y` in the Makefile.
 
 ```sh
-./neonfall              # random seed (printed to the terminal)
+./neonfall              # random seed, printed to the terminal
 ./neonfall --seed N     # deterministic world from seed N
-./neonfall --selftest F D   # dev: run F frames, screenshot every 100 into D
+./neonfall --selftest F D  # dev: run F frames, screenshot every 100 into D
 ./neonfall --help
 ```
-
-The world is a **60,000 × 6,000 px** strip (constants in `src/config.h` —
-raise them freely; per-frame cost depends only on the visible area).
 
 ## Controls
 
 | Input | Action |
 | --- | --- |
-| mouse near screen edge / corner | auto-scroll that way (speed ramps with proximity; corners scroll diagonally; center is a dead zone) |
+| mouse near screen edge / corner | auto-scroll (speed ramps with proximity, corners diagonal, center is a dead zone) |
 | WASD / arrows | pan |
 | right / middle mouse drag | pan |
-| mouse wheel | zoom (0.35x … 2.5x, smoothed, aimed at the cursor) |
-| F | toggle FPS counter |
-| F11 | fullscreen |
-| ESC | quit |
-| H | hide HUD (planned) |
+| mouse wheel | zoom 0.35x–2.5x (smoothed, aimed at the cursor) |
+| minimap strip (bottom) | click / drag to jump the camera |
+| **1 / 2 / 3 / 4** | time of day: dawn / midday / dusk / night (blends over ~1.6 s) |
+| **5** | time-of-day auto cycle (full day ≈ 300 s) |
+| **6 / 7 / 8 / 9 / 0** | weather: clear / rain / heavy rain / acid rain / fog |
+| **- / =** | weather: smog / storm |
+| **Z / X / C** | season: summer / autumn / winter |
+| **G** | neon glow on / off |
+| **V** | CRT / scanline filter on / off |
+| **B** | blackout event in the district under the camera |
+| **F** | FPS counter |
+| **H** | hide / show the HUD (clean screenshot mode) |
+| **F11** | fullscreen |
+| **ESC** | pause / menu overlay (the city keeps running) |
 
-## What is in the world today
+All of these are also clickable buttons on the right-side toggle panel.
 
-- **12 districts**, each owned by one of **8 fictional corporations**
-  (Aegis Dynamics, Hexasolar, Kurinowa Heavy Industries, Meridian Flux, Nyx
-  Bioforms, Obsidian Orbital, Pulsecode, Verdant Systems) with its own neon
-  palette, facade tones, window tint/density and skyline character; one
-  forced megatower per district plus plaza gaps.
+## What is in the world
+
+- **12 districts** across a 60,000 × 6,000 px strip (constants in
+  `src/config.h` — raise freely; per-frame cost depends only on the visible
+  area), each owned by one of **8 fictional corporations** with its own neon
+  palette, facade tones, window tint/density and skyline character, one
+  forced megatower and occasional plaza gaps.
 - **5 depth layers**: star sky + moon, far skyline silhouettes, distant
-  towers, mid city, main street layer — each in its own parallax space,
-  binary-search culled.
-- **Procedural buildings**: setback tiers, windows drawn as run-length merged
-  strips from position hashes (stable + flickering windows), neon edge
-  strips, rooftop details (antennas with beacons, water tanks, dishes, AC
-  units, spires), procedural corporate logos on facades.
-- **Roads on 3 levels**: the street plus **two elevated highways** on
-  concrete pillars (lane dashes, guard rails, sodium lamps) with
-  ramps/overpasses at district boundaries.
-- **Traffic on 4 levels**: street, both highway levels and a hover-car sky
-  lane; sedans/sports/trucks/buses/hover pods, follow-the-leader spacing,
-  headlight cones, taillights that brighten when braking. Only cars near
-  the camera are simulated or drawn.
-- **Custom procedural cursor**: rotating bracket reticle, afterimage trail,
-  click ripple, edge-scroll hint chevrons. The system cursor is hidden.
+  towers, mid city, main street layer, and a close foreground layer of
+  utility poles, sagging cables, hanging signs and steam vents.
+- **Buildings**: setback tiers, windows drawn as run-length merged strips
+  from position hashes (stable, some flickering), neon edge strips, rooftop
+  details (beacons, water tanks, dishes, AC units, spires), procedural
+  corporate logos on facades, snow caps in winter.
+- **Roads on 3 levels**: the street plus two elevated highways on pillars
+  (lane dashes, guard rails, sodium lamps) with ramps at district boundaries.
+- **Traffic on 4 levels**: street, both highways and a hover-car sky lane —
+  sedans/sports/trucks/buses/hover pods, follow-the-leader spacing, headlight
+  cones, taillights that brighten when braking. Only cars near the camera
+  are simulated or drawn.
+- **People**: pixel pedestrians with 2-frame walk cycles in groups, idle
+  folks under street lamps, umbrellas that raise in rain, breath puffs in
+  winter; simulated only near the camera.
+- **Billboards**: scrolling ad panels (scissor-clipped), pulsing logos,
+  color bars, glitch slices, broken signs with dropped letters, holo-diamonds
+  plus **two huge in-world news screens** — all run off the corporate news
+  ticker with generated headlines. The rivalry is purely narrative: text and
+  colors only, nothing is simulated.
+- **Environment**: time of day (incl. auto cycle), 7 weather states, 3
+  seasons, smooth blends, rain/snow particles, lightning storms, fog/smog
+  haze, blackout events, neon glow and CRT toggles.
+- **HUD**: clock, weather readouts, district + corp banner, camera
+  coordinates, news ticker, minimap, toggle panel, boot sequence, pause menu.
 
-Performance: everything is culled per layer against the camera view; the
-world size does not affect frame cost. Verified headless under Xvfb (see
-`tests/`) including a deterministic 12-district camera tour and
-`--selftest` screenshot verification.
+## Configuration
 
-## What is not finished yet (see `CONTINUATION.md` for the exact plan)
-
-- pedestrians with walk cycles, umbrellas, breath puffs (M4)
-- animated billboards / holo-ads / broken signs + corporate news ticker (M5)
-- time of day / weather / seasons with smooth blending, blackout event,
-  neon glow and CRT toggles (M6 — `src/environment.h` interface is staged)
-- full HUD: clock, minimap strip, toggle panel, boot sequence, pause menu (M7)
-- 30-minute soak + valgrind pass (M8)
+Every tuning knob lives in `src/config.h`: world size, vertical layout,
+district count, parallax factors, camera feel (zoom limits, edge-scroll
+speed/margins), building sizes and window density, car pool sizes, pedestrian
+pool size, environment fade/cycle timings, HUD colors. Environment states
+are one table line each in `src/environment.c`.
 
 ## Architecture
 
 ```
 src/
-  main.c        init, args, main loop
-  config.h      every tuning knob (world size, counts, speeds, colors)
-  util.c/h      xorshift64* RNG, math/color helpers
-  camera.c/h    free 2D camera: edge-scroll, keys, drag, wheel zoom
-  world.c/h     generation: districts, buildings, parallax layers
-  buildings.c/h facades, windows, roofs, neon, logos
-  roads.c/h     street, elevated highways, ramps
-  traffic.c/h   cars on all road levels + hover lane
-  corps.c/h     the 8 corporations, procedural logos
-  render.c/h    layered draw with per-layer culling
-  cursor.c/h    custom reticle
-tests/          worlddump (world dumper), repro (single-frame render), logotest
-tests/scripts/  headless test rig (Xvfb + xdotool helpers, screenshot analyzers)
+  main.c         init, args, main loop, selftest tour
+  config.h       all tuning knobs (+ raylib >= 6.2 guard)
+  util.c/h       xorshift64* RNG, math/color helpers
+  camera.c/h     free 2D camera: edge-scroll, keys, drag, wheel zoom
+  world.c/h      generation: districts, buildings, parallax layers
+  buildings.c/h  facades, windows, roofs, neon, logos
+  roads.c/h      street, elevated highways, ramps
+  traffic.c/h    cars on all road levels + hover lane
+  people.c/h     pixel pedestrians
+  corps.c/h      the 8 corps, procedural logos, headline generator
+  billboards.c/h animated billboards + news ticker
+  environment.c/h tod/weather/seasons, particles, blackout, CRT pass
+  render.c/h     layer composition, culling, post effects
+  hud.c/h        HUD, minimap, toggle panel, boot, pause menu
+  cursor.c/h     custom reticle
+tests/           worlddump / repro / logotest + scripts/ (Xvfb test rig)
 ```
 
-All state lives in one `App` struct passed by pointer; no globals. A fixed
-seed reproduces the exact same city. Nothing is allocated per frame.
+All state lives in one `App` struct passed by pointer; no globals; nothing
+allocated per frame; every layer culled against the camera view. The world
+reproduces exactly from `--seed`.
+
+## Verification & known limitations
+
+Verified headless under Xvfb/llvmpipe: 12-district camera tour, environment
+toggle tour (rain, blackout, CRT, recovery — `tests/scripts/analyze_env.py`
+7/7), HUD interactions (`analyze_hud.py` 4/4), leak check via ASan/LSan
+(zero leaks in Neonfall code; the ~100 KB reported at exit are internal
+allocations of Mesa's GLX driver, not freed by the driver itself). A short
+soak (10,800 frames) runs in this sandbox; the full 30-minute soak is up to
+you on real hardware.
+
+Known limitations:
+
+- Bloom ("neon glow") is additive halos on emitters, not a multipass blur.
+- Traffic follows lanes; cars never take ramps between levels.
+- People/billboards ignore the district blackout.
+- Screenshots under software GL (Xvfb/llvmpipe) occasionally read a stale
+  buffer; the selftest includes a settle delay — if you script it, keep that.
