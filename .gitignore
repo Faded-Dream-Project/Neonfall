@@ -5,11 +5,20 @@ neonfall
 *.d
 *.exe
 
+# Debug tool binaries (make tools)
+worlddump
+repro
+logotest
+
+# Raylib fetched + built automatically by the Makefile (see RAYLIB_VERSION)
+.deps/
+
 # Screenshot / self-test output
 shots/
+shot_*.png
 
 # Local sysroot fetched for this sandbox (only needed where system X/GL dev
 # headers are unavailable; a normal Debian build box does not need it)
 third_party/sysroot/
 third_party/debs/
-shot_*.png
+third_party/tools/

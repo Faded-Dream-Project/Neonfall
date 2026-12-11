@@ -7,6 +7,11 @@
 
 #include "raylib.h"   // Color lives here; config.h is included first everywhere
 
+// Neonfall requires raylib 6.2 or newer.
+#if RAYLIB_VERSION_MAJOR < 6 || (RAYLIB_VERSION_MAJOR == 6 && RAYLIB_VERSION_MINOR < 2)
+#error "Neonfall requires raylib 6.2 or newer"
+#endif
+
 // ------------------------------------------------------------------ identity
 #define NF_VERSION      "1.0.0"
 #define NF_TITLE        "NEONFALL // ambient city diorama"

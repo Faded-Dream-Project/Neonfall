@@ -108,21 +108,6 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam,
 }
 
 // ---------------------------------------------------------------------------
-// Placeholder street surface (replaced by the roads module).
-static void draw_street(const CameraState *cam, int screenW, int screenH) {
-    WorldRect vis = cam_visible_rect(cam, NF_PARALLAX_MAIN, screenW, screenH);
-    Vector2 a = { screenW * 0.5f - cam->x * cam->zoom,
-                  screenH * 0.5f - cam->y * cam->zoom };
-    f32 zoom = cam->zoom;
-    int sy = (int)(a.y + NF_Y_STREET * zoom);
-    int sh = (int)(NF_STREET_THICK * zoom) + 1;
-    DrawRectangle(0, sy, screenW, sh, (Color){ 15, 14, 22, 255 });
-    int hy = (int)(a.y + (NF_Y_STREET + 8.0f) * zoom);
-    DrawLine(0, hy, screenW, hy, (Color){ 60, 70, 95, 120 });
-    (void)vis;
-}
-
-// ---------------------------------------------------------------------------
 void render_world(App *app) {
     draw_sky(&app->cam, app->screenW, app->screenH);
     draw_sil_layer(&app->world.skyline, &app->cam, app->screenW, app->screenH, false, app->time);

@@ -97,4 +97,11 @@ Zero warnings with `-Wall -Wextra` currently. Selftest tours all 12 districts
   window-local — translate (see `scripts/nf-test.sh`).
 - raylib has no `DrawLineStrip` batching issue but avoid redefining its
   `MAGENTA` (we renamed ours CUR_*).
-- TakeScreenshot saves CWD-relative (strip dirs); selftest chdirs first.
+- TakeScreenshot (raylib 6.2): relative names are resolved against the
+  working dir at InitWindow time (basePath), but subdirectories in the name
+  are now preserved (5.5 stripped them). The selftest chdirs into the output
+  dir after InitWindow, so names are plain `shot_%05ld.png` and files land in
+  the process CWD at save time; the test harness moves them afterwards.
+- Neonfall now builds against raylib 6.2 (Makefile pins RAYLIB_VERSION and
+  auto-clones into .deps/raylib when no system raylib >= 6.2 exists; guard in
+  src/config.h). M1-M3 APIs were unchanged by 6.2; regression selftest OK.

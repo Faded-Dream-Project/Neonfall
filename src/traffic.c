@@ -183,8 +183,8 @@ void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
                      nf_fade((Color){ 255, 244, 200, 255 }, (u8)(26 * light)));
         u8 tailA = (u8)((c->speed < c->targetSpeed * 0.8f ? 235.0f : 120.0f) * light);
         DrawRectangle((int)rearX, (int)hly, (int)(2 * z + 1), (int)(2 * z + 1),
-                      nf_fade((Color){ 255, 40, 40, 255 }, tailA));
+                      nf_fade(tail, tailA));
         DrawRectangle((int)rearX, (int)(sy + sh * 0.7f), (int)(2 * z + 1), (int)(2 * z + 1),
-                      nf_fade((Color){ 255, 40, 40, 255 }, tailA));
+                      nf_fade(tail, tailA));
     }
 }

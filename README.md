@@ -13,15 +13,23 @@ not yet implemented — see "What is not finished yet" below.
 ## Build & run
 
 ```sh
-make        # build (uses system raylib if found, else bundled third_party/raylib 5.5)
-make run    # build and run
-make clean  # remove artifacts
+make         # build the program
+make run     # build and run
+make tools   # build the debug tools (worlddump, repro, logotest)
+make clean   # remove artifacts
 ```
 
-Requires Debian Linux 64-bit, gcc, GNU make, and X11/OpenGL dev headers
-(`libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libgl-dev libglx-dev`)
-when the bundled raylib is used; if raylib is installed system-wide the
-Makefile simply links `-lraylib` via pkg-config.
+Requires Debian Linux 64-bit, gcc, GNU make, git, and — for the automatic
+raylib build below — the X11/OpenGL dev packages
+(`libxcursor-dev libxrandr-dev libxi-dev libxinerama-dev libgl-dev libglx-dev`).
+
+**Raylib policy** (raylib is zlib-licensed and fetched at build time —
+nothing is vendored in this repo): if a system raylib >= `RAYLIB_VERSION`
+(currently 6.2, pinned in the Makefile) is found via pkg-config, it is used
+directly; otherwise the Makefile clones raylib at that tag into the
+git-ignored `.deps/raylib` directory, builds it as a static library and
+links against that. A compile-time guard in `src/config.h` rejects anything
+older than 6.2.
 
 ```sh
 ./neonfall              # random seed (printed to the terminal)

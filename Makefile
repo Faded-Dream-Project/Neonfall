@@ -1,14 +1,17 @@
 # ----------------------------------------------------------------------------
 # Neonfall — ambient 2D cyberpunk city diorama
 #
-#   make        build the program
-#   make run    build and run it
-#   make clean  remove build artifacts
-#   make distclean  also remove the bundled raylib build and local sysroot
+#   make         build the program
+#   make run     build and run it
+#   make tools   build the debug tools (worlddump, repro, logotest)
+#   make clean   remove build artifacts
+#   make distclean  also remove the fetched raylib and the local sysroot
 #
-# Uses the system raylib when pkg-config can find it; otherwise builds and
-# links the bundled raylib 5.5 under third_party/raylib (needs the usual
-# X11/OpenGL development headers).
+# Raylib policy: if a system raylib >= RAYLIB_VERSION is found via pkg-config,
+# it is used directly. Otherwise (not installed, or too old — the normal case
+# on Debian) raylib is cloned shallow at the pinned tag into .deps/raylib and
+# built as a static library automatically. The bundled build needs the usual
+# X11/OpenGL development headers (see README for the package list).
 # ----------------------------------------------------------------------------
 
 CC      ?= gcc
@@ -19,15 +22,27 @@ OBJ      = $(SRC:.c=.o)
 CFLAGS  += -std=c11 -Wall -Wextra -O2
 LDFLAGS +=
 
-# --- raylib detection -------------------------------------------------------
-SYSTEM_RAYLIB := $(shell pkg-config --exists raylib && echo 1)
+# The raylib version Neonfall builds against (bump here; source has a
+# matching compile-time guard).
+RAYLIB_VERSION ?= 6.2
 
-ifeq ($(SYSTEM_RAYLIB),1)
+# --- raylib detection: system raylib >= RAYLIB_VERSION? ---------------------
+RAYLIB_MIN_MAJOR := $(word 1,$(subst ., ,$(RAYLIB_VERSION)))
+RAYLIB_MIN_MINOR := $(word 2,$(subst ., ,$(RAYLIB_VERSION)))
+SYSTEM_RAYLIB_VER := $(shell pkg-config --modversion raylib 2>/dev/null)
+SYSTEM_RAYLIB_OK := $(shell [ -n "$(SYSTEM_RAYLIB_VER)" ] && awk -F. \
+    'BEGIN { exit !($$1 > $(RAYLIB_MIN_MAJOR) || \
+                   ($$1 == $(RAYLIB_MIN_MAJOR) && $$2 >= $(RAYLIB_MIN_MINOR))) }' \
+    "$(SYSTEM_RAYLIB_VER)" && echo 1)
+
+ifeq ($(SYSTEM_RAYLIB_OK),1)
+    $(info Neonfall: using system raylib $(SYSTEM_RAYLIB_VER))
     RAYLIB_CFLAGS := $(shell pkg-config --cflags raylib)
     RAYLIB_LIBS   := $(shell pkg-config --libs raylib)
     RAYLIB_LIB    :=
 else
-    RAYLIB_DIR    := third_party/raylib/src
+    RAYLIB_CLONE  := .deps/raylib
+    RAYLIB_DIR    := $(RAYLIB_CLONE)/src
     RAYLIB_CFLAGS := -I$(RAYLIB_DIR)
     # Versioned .so names: work even without the -dev symlink packages.
     RAYLIB_LIBS   := -L$(RAYLIB_DIR) -lraylib \
@@ -35,7 +50,7 @@ else
                      -l:libXcursor.so.1 -l:libXrandr.so.2 -l:libXi.so.6 \
                      -l:libXinerama.so.1 -lpthread -lm -ldl -lrt
     RAYLIB_LIB    := $(RAYLIB_DIR)/libraylib.a
-    # Sandbox-only helper: locally extracted X11/GL headers (empty on a
+    # Sandbox-only helper: locally extracted X11/GL headers (absent on a
     # normal system with the dev packages installed).
     SYSROOT_INC   := $(if $(wildcard third_party/sysroot/usr/include),\
                         -I$(CURDIR)/third_party/sysroot/usr/include,)
@@ -49,26 +64,43 @@ $(BIN): $(OBJ) $(RAYLIB_LIB)
 %.o: %.c
 	$(CC) $(CFLAGS) $(RAYLIB_CFLAGS) -c $< -o $@
 
-$(RAYLIB_LIB):
+# --- automatic raylib fetch + static build -----------------------------------
+ifneq ($(RAYLIB_LIB),)
+$(RAYLIB_DIR)/Makefile:
+	@mkdir -p .deps
+	git clone --depth 1 --branch $(RAYLIB_VERSION) \
+	    https://github.com/raysan5/raylib.git $(RAYLIB_CLONE)
+
+$(RAYLIB_LIB): $(RAYLIB_DIR)/Makefile
 	$(MAKE) -C $(RAYLIB_DIR) PLATFORM=PLATFORM_DESKTOP \
 	    CUSTOM_CFLAGS="$(SYSROOT_INC)"
+endif
 
 run: $(BIN)
 	./$(BIN)
 
 clean:
-	rm -f $(SRC:.c=.o) $(BIN) worlddump
-	@if [ -d third_party/raylib/src ]; then \
-	    $(MAKE) -C third_party/raylib/src clean > /dev/null 2>&1 || true; fi
+	rm -f $(SRC:.c=.o) $(BIN) worlddump repro logotest
+	@if [ -d .deps/raylib/src ]; then \
+	    $(MAKE) -C .deps/raylib/src clean > /dev/null 2>&1 || true; fi
 
 distclean: clean
-	rm -f third_party/raylib/src/libraylib.a
-	rm -rf third_party/sysroot third_party/debs
+	rm -rf .deps third_party/sysroot third_party/debs third_party/tools
 
-.PHONY: all run clean distclean
+.PHONY: all run tools clean distclean
 
-# --- world dump debug tool (not part of the app) ----------------------------
-WORLDDUMP_OBJ = $(filter-out src/main.o,$(OBJ))
-worlddump: tests/worlddump.c $(WORLDDUMP_OBJ) $(RAYLIB_LIB)
-	$(CC) $(CFLAGS) $(RAYLIB_CFLAGS) -Isrc tests/worlddump.c $(WORLDDUMP_OBJ) \
+# --- debug tools (not part of the app) ---------------------------------------
+TOOL_LIBS = $(filter-out src/main.o,$(OBJ))
+tools: worlddump repro logotest
+
+worlddump: tests/worlddump.c $(TOOL_LIBS) $(RAYLIB_LIB)
+	$(CC) $(CFLAGS) $(RAYLIB_CFLAGS) -Isrc tests/worlddump.c $(TOOL_LIBS) \
 	    $(RAYLIB_LIBS) -o $@
+
+repro: tests/repro.c $(TOOL_LIBS) $(RAYLIB_LIB)
+	$(CC) $(CFLAGS) $(RAYLIB_CFLAGS) -Isrc tests/repro.c $(TOOL_LIBS) \
+	    $(RAYLIB_LIBS) -o $@
+
+logotest: tests/logotest.c src/corps.o src/util.o $(RAYLIB_LIB)
+	$(CC) $(CFLAGS) $(RAYLIB_CFLAGS) -Isrc tests/logotest.c \
+	    src/corps.o src/util.o $(RAYLIB_LIBS) -o $@
