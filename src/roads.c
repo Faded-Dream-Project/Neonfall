@@ -1,0 +1,150 @@
+// ---------------------------------------------------------------------------
+// roads.c — street surface, two elevated highway levels, ramps, overpasses.
+//
+// Highway geometry is computed from a position hash (no stored state):
+// pillars every ~240px, lane dashes, guard rails. Ramps connect the levels
+// at district boundaries. Everything is culled by the visible x-range.
+// ---------------------------------------------------------------------------
+#include "roads.h"
+
+#include "raylib.h"
+
+typedef struct View {
+    Vector2 origin;
+    f32 zoom;
+} View;
+
+static inline f32 vx(const View *v, f32 x) { return v->origin.x + x * v->zoom; }
+static inline f32 vy(const View *v, f32 y) { return v->origin.y + y * v->zoom; }
+
+// one elevated deck: surface, rails, lane markings, pillars, cross bracing
+static void draw_highway(const View *v, WorldRect vis, f32 y, f32 thick,
+                         f32 time, Color deck, Color rail) {
+    f32 x0 = vis.x - 60.0f, x1 = vis.x + vis.w + 60.0f;
+    f32 z = v->zoom;
+
+    // pillars down to the ground, every 240px
+    i32 p0 = (i32)floorf(x0 / 240.0f) - 1;
+    i32 p1 = (i32)ceilf(x1 / 240.0f) + 1;
+    for (i32 p = p0; p <= p1; p++) {
+        f32 px = p * 240.0f + (nf_hash_u32((u32)p * 2246822519u) & 31) * 0.5f;
+        if (px < x0 || px > x1) continue;
+        DrawRectangle((int)vx(v, px), (int)vy(v, y + thick),
+                      (int)(20 * z + 0.5f),
+                      (int)((NF_Y_BUILD_BASE - y - thick) * z + 0.5f),
+                      (Color){ 34, 36, 50, 255 });
+        // cross brace
+        DrawLine((int)vx(v, px - 14), (int)vy(v, y + thick + 190),
+                 (int)vx(v, px + 34), (int)vy(v, y + thick + 60),
+                 (Color){ 40, 42, 58, 255 });
+    }
+
+    // deck
+    DrawRectangle((int)vx(v, x0), (int)vy(v, y),
+                  (int)((x1 - x0) * z), (int)(thick * z + 0.5f), deck);
+    // guard rails (top and bottom edges)
+    DrawRectangle((int)vx(v, x0), (int)vy(v, y - 6.0f), (int)((x1 - x0) * z),
+                  (int)(6 * z + 0.5f), rail);
+    DrawRectangle((int)vx(v, x0), (int)vy(v, y + thick), (int)((x1 - x0) * z),
+                  (int)(6 * z + 0.5f), rail);
+
+    // lane dashes
+    i32 d0 = (i32)floorf(x0 / 64.0f) - 1;
+    i32 d1 = (i32)ceilf(x1 / 64.0f) + 1;
+    for (i32 d = d0; d <= d1; d++) {
+        f32 dx = d * 64.0f;
+        if (((nf_hash_u32((u32)d * 2654435761u) & 3) == 0)) continue; // wear gaps
+        DrawRectangle((int)vx(v, dx), (int)vy(v, y + thick * 0.48f),
+                      (int)(26 * z + 0.5f), (int)(2 * z + 0.5f),
+                      (Color){ 220, 225, 235, 120 });
+    }
+
+    // sodium lamps every 480px with a soft glow
+    i32 l0 = (i32)floorf(x0 / 480.0f) - 1;
+    i32 l1 = (i32)ceilf(x1 / 480.0f) + 1;
+    for (i32 l = l0; l <= l1; l++) {
+        f32 lx = l * 480.0f + 160.0f;
+        DrawLine((int)vx(v, lx), (int)vy(v, y - 6.0f),
+                 (int)vx(v, lx), (int)vy(v, y - 34.0f), (Color){ 60, 62, 80, 255 });
+        DrawCircle((int)vx(v, lx), (int)vy(v, y - 36.0f), 2.5f * z,
+                   (Color){ 255, 224, 150, 235 });
+        DrawCircle((int)vx(v, lx), (int)vy(v, y - 36.0f), 9.0f * z,
+                   (Color){ 255, 224, 150, 26 });
+    }
+    (void)time;
+}
+
+// diagonal ramp between two levels near a district boundary
+static void draw_ramp(const View *v, f32 bx, f32 yTop, f32 yBot, Color deck) {
+    // simple slanted deck (cars stay on the levels; ramps are visual overpasses)
+    Vector2 pts[4] = {
+        { vx(v, bx - 40.0f), vy(v, yBot) },
+        { vx(v, bx + 560.0f), vy(v, yTop) },
+        { vx(v, bx + 560.0f), vy(v, yTop + 18.0f) },
+        { vx(v, bx - 40.0f), vy(v, yBot + 18.0f) },
+    };
+    DrawTriangle((Vector2){ pts[1].x, pts[1].y }, (Vector2){ pts[0].x, pts[0].y },
+                 (Vector2){ pts[3].x, pts[3].y }, deck);
+    DrawTriangle((Vector2){ pts[1].x, pts[1].y }, (Vector2){ pts[3].x, pts[3].y },
+                 (Vector2){ pts[2].x, pts[2].y }, deck);
+    DrawLineEx((Vector2){ pts[0].x, pts[0].y }, (Vector2){ pts[1].x, pts[1].y },
+               1.5f, (Color){ 70, 74, 95, 220 });
+}
+
+void roads_draw(const World *w, const CameraState *cam, int screenW, int screenH, f32 time) {
+    WorldRect vis = cam_visible_rect(cam, NF_PARALLAX_MAIN, screenW, screenH);
+    View view = { { screenW * 0.5f - cam->x * cam->zoom,
+                    screenH * 0.5f - cam->y * cam->zoom }, cam->zoom };
+    const View *v = &view;
+    f32 x0 = vis.x - 60.0f, x1 = vis.x + vis.w + 60.0f;
+    f32 z = v->zoom;
+
+    // --- street level -----------------------------------------------------
+    DrawRectangle((int)vx(v, x0), (int)vy(v, NF_Y_STREET),
+                  (int)((x1 - x0) * z), (int)(NF_STREET_THICK * z + 0.5f),
+                  (Color){ 15, 14, 22, 255 });
+    // curbs + sidewalk lines
+    DrawLine((int)vx(v, x0), (int)vy(v, NF_Y_STREET), (int)vx(v, x1),
+             (int)vy(v, NF_Y_STREET), (Color){ 60, 70, 95, 120 });
+    DrawLine((int)vx(v, x0), (int)vy(v, NF_Y_STREET + NF_STREET_THICK),
+             (int)vx(v, x1), (int)vy(v, NF_Y_STREET + NF_STREET_THICK),
+             (Color){ 60, 70, 95, 90 });
+    // center dashes
+    i32 d0 = (i32)floorf(x0 / 90.0f) - 1;
+    i32 d1 = (i32)ceilf(x1 / 90.0f) + 1;
+    for (i32 d = d0; d <= d1; d++) {
+        if ((d & 1) == 0) continue;
+        DrawRectangle((int)vx(v, d * 90.0f), (int)vy(v, NF_Y_STREET + NF_STREET_THICK * 0.5f),
+                      (int)(34 * z + 0.5f), (int)(2 * z + 0.5f),
+                      (Color){ 240, 210, 80, 110 });
+    }
+    // street lamps on the sidewalk
+    i32 l0 = (i32)floorf(x0 / 300.0f) - 1;
+    i32 l1 = (i32)ceilf(x1 / 300.0f) + 1;
+    for (i32 l = l0; l <= l1; l++) {
+        f32 lx = l * 300.0f + 90.0f;
+        DrawLine((int)vx(v, lx), (int)vy(v, NF_Y_STREET - 4.0f),
+                 (int)vx(v, lx), (int)vy(v, NF_Y_STREET - 58.0f), (Color){ 55, 60, 78, 255 });
+        DrawCircle((int)vx(v, lx), (int)vy(v, NF_Y_STREET - 60.0f), 2.6f * z,
+                   (Color){ 255, 236, 190, 240 });
+        DrawCircle((int)vx(v, lx), (int)vy(v, NF_Y_STREET - 60.0f), 11.0f * z,
+                   (Color){ 255, 236, 190, 22 });
+    }
+
+    // --- elevated highways --------------------------------------------------
+    draw_highway(v, vis, NF_Y_HIGHWAY_MID, 46.0f, time,
+                 (Color){ 26, 27, 40, 255 }, (Color){ 66, 70, 92, 255 });
+    draw_highway(v, vis, NF_Y_HIGHWAY_TOP, 42.0f, time,
+                 (Color){ 22, 23, 35, 255 }, (Color){ 58, 62, 84, 255 });
+
+    // ramps at district boundaries (top->mid, mid->street) — one per boundary
+    for (int di = 1; di < w->districtCount; di++) {
+        f32 bx = w->districts[di].x0;
+        if (bx < x0 - 800.0f || bx > x1 + 800.0f) continue;
+        if (di % 2 == 0) {
+            draw_ramp(v, bx, NF_Y_HIGHWAY_TOP, NF_Y_HIGHWAY_MID, (Color){ 28, 29, 42, 255 });
+        } else {
+            draw_ramp(v, bx, NF_Y_HIGHWAY_MID, NF_Y_STREET - 40.0f, (Color){ 28, 29, 42, 255 });
+        }
+    }
+}
