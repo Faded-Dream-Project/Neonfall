@@ -9,6 +9,7 @@
 #include "buildings.h"
 #include "roads.h"
 #include "traffic.h"
+#include "people.h"
 #include "raylib.h"
 
 // ---------------------------------------------------------------------------
@@ -203,5 +204,6 @@ void render_world(App *app) {
     roads_draw(&app->world, &app->cam, app->screenW, app->screenH, app->time);
     buildings_draw(&app->world, &app->cam, app->screenW, app->screenH, app->time, 1.0f);
     traffic_draw(app->traffic, &app->world, &app->cam, app->screenW, app->screenH, app->time, 1.0f);
+    people_draw(app->people, &app->world, &app->cam, app->screenW, app->screenH, app->time, 1.0f);
     draw_foreground(&app->cam, app->screenW, app->screenH, app->time);
 }
