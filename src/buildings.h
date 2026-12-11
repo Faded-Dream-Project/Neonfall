@@ -6,10 +6,11 @@
 
 #include "camera.h"
 #include "world.h"
+#include "environment.h"
 
 // Draw all main-layer buildings intersecting the camera view.
-// `light` is the window/neon emission multiplier (1 = full night lighting).
+// Emission (windows/neon) comes from the environment (time of day, blackout).
 void buildings_draw(const World *w, const CameraState *cam, int screenW, int screenH,
-                    f32 time, f32 light);
+                    f32 time, const Env *env);
 
 #endif // NF_BUILDINGS_H

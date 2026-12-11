@@ -9,6 +9,7 @@
 // All "company rivalry" lives in text colors and headlines only.
 // ---------------------------------------------------------------------------
 #include "billboards.h"
+#include "environment.h"
 
 #include "raylib.h"
 #include <stdio.h>
@@ -143,7 +144,7 @@ void billboards_update(Billboards *b, const CameraState *cam,
 // ---------------------------------------------------------------------------
 // Drawing.
 void billboards_draw(const Billboards *b, const World *w, const CameraState *cam,
-                     int screenW, int screenH, f32 time, f32 light) {
+                     int screenW, int screenH, f32 time, const Env *env) {
     if (b->count <= 0) return;
     WorldRect vis = cam_visible_rect(cam, NF_PARALLAX_MAIN, screenW, screenH);
     f32 x0 = vis.x - 100.0f, x1 = vis.x + vis.w + 100.0f;
@@ -171,8 +172,17 @@ void billboards_draw(const Billboards *b, const World *w, const CameraState *cam
             sy + sh < -20.0f || sy > screenH + 20.0f) continue;
 
         const Corp *corp = corps_get(bb->corp);
+        int di = bb->buildingIdx >= 0 ? w->buildings[bb->buildingIdx].district : 0;
+        f32 dl = env->districtLight[di];
+        f32 light = (0.30f + 0.70f * env->windows) * dl;   // self-lit screens
         Color frame = nf_fade(corp->primary, (u8)(200 * light));
         Color panel = nf_fade((Color){ 8, 9, 16, 255 }, 245);
+        // neon glow: soft halo behind the panel (additive feel, cheap)
+        if (env->glowOn) {
+            DrawCircle((int)(sx + sw * 0.5f), (int)(sy + sh * 0.5f),
+                       (sw + sh) * 0.42f,
+                       nf_fade(corp->primary, (u8)(30 * light)));
+        }
 
         switch (bb->kind) {
         case BB_SCROLL:
@@ -292,5 +302,4 @@ void billboards_draw(const Billboards *b, const World *w, const CameraState *cam
             break;
         }
     }
-    (void)w;
 }

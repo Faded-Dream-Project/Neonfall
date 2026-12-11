@@ -60,6 +60,7 @@ int main(int argc, char **argv) {
     app.traffic = traffic_create();
     app.people = people_create();
     app.bills = billboards_create(&app.world, app.seed);
+    env_init(&app.env);
     world_generate(&app.world, app.seed);
     app.screenW = GetScreenWidth();
     app.screenH = GetScreenHeight();
@@ -87,9 +88,31 @@ int main(int argc, char **argv) {
         if (IsKeyPressed(KEY_F)) app.showFps = !app.showFps;
         if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
 
+        // --- environment toggles -------------------------------------------------
+        if (IsKeyPressed(KEY_ONE))   env_set_tod(&app.env, TOD_DAWN);
+        if (IsKeyPressed(KEY_TWO))   env_set_tod(&app.env, TOD_MIDDAY);
+        if (IsKeyPressed(KEY_THREE)) env_set_tod(&app.env, TOD_DUSK);
+        if (IsKeyPressed(KEY_FOUR))  env_set_tod(&app.env, TOD_NIGHT);
+        if (IsKeyPressed(KEY_FIVE))  env_set_tod(&app.env, TOD_AUTO);
+        if (IsKeyPressed(KEY_SIX))   env_set_weather(&app.env, WX_CLEAR);
+        if (IsKeyPressed(KEY_SEVEN)) env_set_weather(&app.env, WX_RAIN);
+        if (IsKeyPressed(KEY_EIGHT)) env_set_weather(&app.env, WX_HEAVYRAIN);
+        if (IsKeyPressed(KEY_NINE))  env_set_weather(&app.env, WX_ACID);
+        if (IsKeyPressed(KEY_ZERO))  env_set_weather(&app.env, WX_FOG);
+        if (IsKeyPressed(KEY_MINUS)) env_set_weather(&app.env, WX_SMOG);
+        if (IsKeyPressed(KEY_EQUAL)) env_set_weather(&app.env, WX_STORM);
+        if (IsKeyPressed(KEY_Z))     env_set_season(&app.env, SE_SUMMER);
+        if (IsKeyPressed(KEY_X))     env_set_season(&app.env, SE_AUTUMN);
+        if (IsKeyPressed(KEY_C))     env_set_season(&app.env, SE_WINTER);
+        if (IsKeyPressed(KEY_G))     app.env.glowOn = !app.env.glowOn;
+        if (IsKeyPressed(KEY_V))     app.env.crtOn = !app.env.crtOn;
+        if (IsKeyPressed(KEY_B))     env_trigger_blackout(&app.env, &app.world, &app.cam);
+
         traffic_update(app.traffic, &app.world, &app.cam, app.screenW, app.screenH, app.dt);
-        people_update(app.people, &app.world, &app.cam, app.screenW, app.screenH, app.dt, 0.0f, 0.0f);
+        people_update(app.people, &app.world, &app.cam, app.screenW, app.screenH,
+                      app.dt, app.env.rain, app.env.winter);
         billboards_update(app.bills, &app.cam, app.screenW, app.screenH, app.dt);
+        env_update(&app.env, &app.world, &app.cam, app.dt, app.time);
         cam_update(&app.cam, app.screenW, app.screenH, app.dt);
         Vector2 scrollDir = cam_scroll_dir(&app.cam);
         cursor_update(&app.cursor, app.dt, false, scrollDir);
@@ -131,19 +154,29 @@ int main(int argc, char **argv) {
                 app.cam.targetZoom = 0.9f;
                 app.cam.zoom = 0.9f;
             }
+            // environment tour: exercise every toggle deterministically
+            // (rain 100+, winter 400+, blackout at 305+1005, CRT 1100-1298)
+            if (frame == 100) env_set_weather(&app.env, WX_HEAVYRAIN);
+            if (frame == 305) env_trigger_blackout(&app.env, &app.world, &app.cam);
+            if (frame == 400) env_set_season(&app.env, SE_WINTER);
+            if (frame == 1005) env_trigger_blackout(&app.env, &app.world, &app.cam);
+            if (frame == 1100) app.env.crtOn = true;
+            if (frame == 1298) { app.env.crtOn = false; env_set_weather(&app.env, WX_CLEAR); env_set_season(&app.env, SE_SUMMER); }
             if (frame >= app.selftestFrames) app.quit = true;
             if (frame % 100 == 2) {
                 // llvmpipe/Xvfb buffer readback needs a settle beat before it
                 // is reliable; harmless on real hardware (selftest mode only)
-                WaitTime(0.06);
+                WaitTime(0.12);
                 char name[64];
                 snprintf(name, sizeof(name), "shot_%05ld.png", frame);
                 TakeScreenshot(name);
-                printf("SHOT %s cam=(%.0f,%.0f) zoom=%.2f\n", name, app.cam.x, app.cam.y, app.cam.zoom);
+                printf("SHOT %s cam=(%.0f,%.0f) zoom=%.2f\n", name,
+                       app.cam.x, app.cam.y, app.cam.zoom);
             }
         }
     }
 
+    env_shutdown(&app.env);
     traffic_destroy(app.traffic);
     people_destroy(app.people);
     billboards_destroy(app.bills);

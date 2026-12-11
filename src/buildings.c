@@ -8,31 +8,27 @@
 // per-building "flicker" windows blink with time.
 // ---------------------------------------------------------------------------
 #include "buildings.h"
-
+#include "environment.h"
 #include "raylib.h"
-
+#include <stdio.h>
+#include <stdlib.h>
 // hash helpers — window state comes from position, not RNG call order
 static u32 bhash(u32 a, u32 b) { return nf_hash_u32(a * 2654435761u + b * 2246822519u); }
-
 static f32 bhash01(u32 a, u32 b) { return (bhash(a, b) & 0xffffffu) / 16777216.0f; }
-
 // ---------------------------------------------------------------------------
 // Screen-space view transform for world coordinates (main layer).
 typedef struct View {
     Vector2 origin;   // screen pos of world (0,0)
     f32 zoom;
 } View;
-
 static inline f32 vx(const View *v, f32 x) { return v->origin.x + x * v->zoom; }
 static inline f32 vy(const View *v, f32 y) { return v->origin.y + y * v->zoom; }
-
 // ---------------------------------------------------------------------------
 // One facade tier (stacked segment). Megatowers get 3 tiers, normal
 // buildings 1-3, each narrower than the one below.
 typedef struct Tier {
     f32 x, y, w, h;
 } Tier;
-
 static int build_tiers(const Building *b, Tier *out, int maxTiers) {
     int n = 0;
     f32 x = b->x, y = b->y, w = b->w, h = b->h;
@@ -53,19 +49,17 @@ static int build_tiers(const Building *b, Tier *out, int maxTiers) {
     }
     return n;
 }
-
 // ---------------------------------------------------------------------------
 // Windows: merged runs per floor row.
 static void draw_windows(const Building *b, const Tier *t, const District *d,
-                         f32 time, f32 light, f32 zoom, const View *v) {
+                         f32 time, const Env *env, f32 dl, f32 zoom, const View *v) {
     if (zoom < 0.55f && !b->isMega) {
         // far away: a faint emission strip only
         DrawRectangle((int)vx(v, t->x), (int)vy(v, t->y + t->h * 0.3f),
                       (int)(t->w * zoom), (int)(t->h * 0.4f * zoom),
-                      nf_fade(d->windowTint, (u8)(24.0f * light)));
+                      nf_fade(d->windowTint, (u8)(24.0f * env->windows * dl)));
         return;
     }
-
     f32 cell = NF_BLDG_WINDOW_CELL;
     int cols = (int)(t->w / cell);
     int rows = (int)(t->h / cell);
@@ -73,9 +67,8 @@ static void draw_windows(const Building *b, const Tier *t, const District *d,
     f32 padX = (t->w - cols * cell) * 0.5f;
     f32 padY = (t->h - rows * cell) * 0.5f;
     Color tint = d->windowTint;
-    u8 alpha = (u8)(225.0f * light);
+    u8 alpha = (u8)(225.0f * env->windows * dl);
     u32 seedX = (u32)(t->x * 0.13f);
-
     for (int r = 0; r < rows; r++) {
         bool run = false;
         int runStart = 0;
@@ -103,19 +96,16 @@ static void draw_windows(const Building *b, const Tier *t, const District *d,
         }
     }
 }
-
 // ---------------------------------------------------------------------------
 // Rooftop details.
 static void draw_roof(const Building *b, const Tier *top, const District *d,
-                      f32 time, f32 light, f32 zoom, const View *v) {
+                      f32 time, const Env *env, f32 dl, f32 zoom, const View *v) {
     Color neon = b->neonColorIdx ? d->neonA : d->neonB;
     f32 rx = top->x;
     f32 ry = top->y;
-
     // roof edge line
     DrawLine((int)vx(v, rx), (int)vy(v, ry), (int)vx(v, rx + top->w), (int)vy(v, ry),
-             nf_fade(neon, (u8)(110.0f * light)));
-
+             nf_fade(neon, (u8)(110.0f * env->neon * dl)));
     switch (b->roofKind) {
     case 0: {  // antenna with blinking beacon
         f32 ax = rx + top->w * 0.5f;
@@ -124,7 +114,7 @@ static void draw_roof(const Building *b, const Tier *top, const District *d,
                    (Color){ 120, 130, 150, 255 });
         bool on = fmodf(time * 1.3f + (b->seed % 97) * 1.11f, 1.4f) < 0.55f;
         if (on) DrawCircle((int)vx(v, ax), (int)vy(v, ry - 58.0f), 2.2f * zoom,
-                           nf_fade((Color){ 255, 70, 70, 255 }, (u8)(230.0f * light)));
+                           nf_fade((Color){ 255, 70, 70, 255 }, (u8)(230.0f * env->neon * dl)));
         break;
     }
     case 1: {  // water tank with legs
@@ -164,7 +154,7 @@ static void draw_roof(const Building *b, const Tier *top, const District *d,
                    (Color){ 130, 140, 160, 255 });
         bool on = fmodf(time * 0.9f + (b->seed % 4) * 0.37f, 2.2f) < 0.9f;
         if (on) DrawCircle((int)vx(v, sx), (int)vy(v, ry - 112.0f), 3.0f * zoom,
-                           nf_fade((Color){ 255, 60, 60, 255 }, (u8)(240.0f * light)));
+                           nf_fade((Color){ 255, 60, 60, 255 }, (u8)(240.0f * env->neon * dl)));
         break;
     }
     default: {  // pipes / vent
@@ -177,13 +167,12 @@ static void draw_roof(const Building *b, const Tier *top, const District *d,
     }
     }
 }
-
 // ---------------------------------------------------------------------------
 // Neon edge strips.
 static void draw_neon(const Building *b, const Tier *tiers, int nTiers,
-                      const District *d, f32 light, f32 zoom, const View *v) {
+                      const District *d, const Env *env, f32 dl, f32 zoom, const View *v) {
     Color neon = b->neonColorIdx ? d->neonA : d->neonB;
-    u8 a = (u8)(215.0f * light);
+    u8 a = (u8)(215.0f * env->neon * dl);
     const Tier *t = &tiers[0];
     // vertical outlines on the base tier
     DrawRectangle((int)vx(v, t->x), (int)vy(v, t->y), (int)(3 * zoom + 0.5f),
@@ -198,28 +187,25 @@ static void draw_neon(const Building *b, const Tier *tiers, int nTiers,
                       nf_fade(neon, (u8)(a * 1.25f)));
     }
 }
-
 // ---------------------------------------------------------------------------
 // Corp logo on the facade (megatowers: big center mark; others: small corner).
-static void draw_logo(const Building *b, const World *w, f32 light, f32 zoom,
-                      const View *v) {
+static void draw_logo(const Building *b, const World *w, const Env *env, f32 dl,
+                      f32 zoom, const View *v) {
     if (!b->logoSide) return;
     const District *d = &w->districts[b->district];
     f32 cx = b->x + b->w * (b->isMega ? 0.5f : 0.16f);
     f32 cy = b->y + (b->isMega ? b->h * 0.16f : b->h * 0.14f);
     f32 size = (b->isMega ? 74.0f : 17.0f) * zoom;
     corps_draw_logo(d->corpIndex, vx(v, cx), vy(v, cy), size,
-                    nf_fade(corps_get(d->corpIndex)->primary, (u8)(235.0f * light)), light);
+                    nf_fade(corps_get(d->corpIndex)->primary, (u8)(235.0f * env->neon * dl)), env->neon);
 }
-
 // ---------------------------------------------------------------------------
 // Main entry.
 void buildings_draw(const World *w, const CameraState *cam, int screenW, int screenH,
-                    f32 time, f32 light) {
+                    f32 time, const Env *env) {
     WorldRect vis = cam_visible_rect(cam, NF_PARALLAX_MAIN, screenW, screenH);
     f32 x0 = vis.x - 60.0f;
     f32 x1 = vis.x + vis.w + 60.0f;
-
     // binary search: first building that could reach into view
     // (900 covers the widest generated building)
     int lo = 0, hi = w->buildingCount;
@@ -228,21 +214,17 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
         if (w->buildings[mid].x + 900.0f < x0) lo = mid + 1;
         else hi = mid;
     }
-
     View view = { { screenW * 0.5f - cam->x * cam->zoom,
                     screenH * 0.5f - cam->y * cam->zoom }, cam->zoom };
     const View *v = &view;
     f32 zoom = cam->zoom;
-
     for (int i = lo; i < w->buildingCount; i++) {
         const Building *b = &w->buildings[i];
         if (b->x > x1) break;
         const District *d = &w->districts[b->district];
-
         Tier tiers[3];
         int nTiers = build_tiers(b, tiers, 3);
         if (nTiers == 0) continue;
-
         // facade: each tier a vertical gradient of the district tones
         for (int t = 0; t < nTiers; t++) {
             DrawRectangleGradientV((int)vx(v, tiers[t].x), (int)vy(v, tiers[t].y),
@@ -253,13 +235,19 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
                           (int)vy(v, tiers[t].y), (int)(4 * zoom + 0.5f),
                           (int)(tiers[t].h * zoom), nf_fade(BLACK, 90));
         }
-
+        f32 dl = env->districtLight[b->district];
         for (int t = 0; t < nTiers; t++) {
-            draw_windows(b, &tiers[t], d, time, light, zoom, v);
+            draw_windows(b, &tiers[t], d, time, env, dl, zoom, v);
         }
-
-        if (b->hasNeon) draw_neon(b, tiers, nTiers, d, light, zoom, v);
-        draw_roof(b, &tiers[nTiers - 1], d, time, light, zoom, v);
-        draw_logo(b, w, light, zoom, v);
+        // winter snow cap on the top tier
+        if (env->winter > 0.5f && tiers[nTiers - 1].w > 20.0f) {
+            Tier *top = &tiers[nTiers - 1];
+            DrawRectangle((int)vx(v, top->x), (int)vy(v, top->y),
+                          (int)(top->w * zoom), (int)(3.5f * zoom + 0.5f),
+                          (Color){ 235, 242, 252, 205 });
+        }
+        if (b->hasNeon) draw_neon(b, tiers, nTiers, d, env, dl, zoom, v);
+        draw_roof(b, &tiers[nTiers - 1], d, time, env, dl, zoom, v);
+        draw_logo(b, w, env, dl, zoom, v);
     }
 }

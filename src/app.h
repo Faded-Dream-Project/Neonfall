@@ -12,6 +12,7 @@
 #include "traffic.h"
 #include "people.h"
 #include "billboards.h"
+#include "environment.h"
 #include "world.h"
 
 // Debug: NF_DEBUG_INPUT=1 prints per-second input state (test rig only).
@@ -35,6 +36,7 @@ typedef struct App {
     Traffic *traffic;
     People *people;
     Billboards *bills;
+    Env env;
     World world;
 
     // --- self-test harness (--selftest FRAMES OUTDIR) ----------------------

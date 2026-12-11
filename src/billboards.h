@@ -43,7 +43,8 @@ void billboards_destroy(Billboards *b);
 
 void billboards_update(Billboards *b, const CameraState *cam,
                        int screenW, int screenH, f32 dt);
+struct Env;
 void billboards_draw(const Billboards *b, const World *w, const CameraState *cam,
-                     int screenW, int screenH, f32 time, f32 light);
+                     int screenW, int screenH, f32 time, const struct Env *env);
 
 #endif // NF_BILLBOARDS_H

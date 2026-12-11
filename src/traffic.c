@@ -7,6 +7,7 @@
 // hard clamp when bumper-to-bumper). No allocations per frame.
 // ---------------------------------------------------------------------------
 #include "traffic.h"
+#include "environment.h"
 
 #include "raylib.h"
 #include <stdlib.h>
@@ -135,8 +136,10 @@ void traffic_update(Traffic *t, const World *w, const CameraState *cam,
 }
 
 void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
-                  int screenW, int screenH, f32 time, f32 light) {
+                  int screenW, int screenH, f32 time, const Env *env) {
     (void)w;
+    // vehicles carry their own power; headlights just matter more at night
+    f32 night = 0.15f + 0.85f * env->windows;
     typedef struct { Vector2 origin; f32 zoom; } View;
     View view = { { screenW * 0.5f - cam->x * cam->zoom,
                     screenH * 0.5f - cam->y * cam->zoom }, cam->zoom };
@@ -164,13 +167,13 @@ void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
             // hover glow under the pod
             DrawRectangle((int)(sx + sw * 0.2f), (int)(sy + sh + 1),
                           (int)(sw * 0.6f), (int)(2.5f * z + 0.5f),
-                          nf_fade((Color){ 120, 220, 255, 255 }, (u8)(160 * light)));
+                          nf_fade((Color){ 120, 220, 255, 255 }, (u8)(160 * night)));
             continue;
         }
 
         // headlights (front of travel direction), taillights (rear)
-        Color head = nf_fade((Color){ 255, 244, 200, 255 }, (u8)(235 * light));
-        Color tail = nf_fade((Color){ 255, 40, 40, 255 }, (u8)(235 * light));
+        Color head = nf_fade((Color){ 255, 244, 200, 255 }, (u8)(235 * night));
+        Color tail = nf_fade((Color){ 255, 40, 40, 255 }, (u8)(235 * night));
         f32 hly = sy + sh * 0.3f;
         f32 frontX = dir > 0 ? sx + sw - 2.0f * z : sx;
         f32 rearX = dir > 0 ? sx : sx + sw - 2.0f * z;
@@ -180,8 +183,8 @@ void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
         DrawTriangle((Vector2){ frontX, hly },
                      (Vector2){ frontX + dir * 26 * z, hly - 4 * z },
                      (Vector2){ frontX + dir * 26 * z, hly + 6 * z },
-                     nf_fade((Color){ 255, 244, 200, 255 }, (u8)(26 * light)));
-        u8 tailA = (u8)((c->speed < c->targetSpeed * 0.8f ? 235.0f : 120.0f) * light);
+                     nf_fade((Color){ 255, 244, 200, 255 }, (u8)(26 * night)));
+        u8 tailA = (u8)((c->speed < c->targetSpeed * 0.8f ? 235.0f : 120.0f) * night);
         DrawRectangle((int)rearX, (int)hly, (int)(2 * z + 1), (int)(2 * z + 1),
                       nf_fade(tail, tailA));
         DrawRectangle((int)rearX, (int)(sy + sh * 0.7f), (int)(2 * z + 1), (int)(2 * z + 1),

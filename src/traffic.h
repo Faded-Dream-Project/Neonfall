@@ -12,10 +12,12 @@ typedef struct Traffic Traffic;
 Traffic *traffic_create(void);
 void traffic_destroy(Traffic *t);
 
-// Simulation + drawing, only near the camera. `light` dims head/tail lights.
+#include "environment.h"   // Env for night-aware lights
+
+// Simulation + drawing, only near the camera.
 void traffic_update(Traffic *t, const World *w, const CameraState *cam,
                     int screenW, int screenH, f32 dt);
 void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
-                  int screenW, int screenH, f32 time, f32 light);
+                  int screenW, int screenH, f32 time, const Env *env);
 
 #endif // NF_TRAFFIC_H

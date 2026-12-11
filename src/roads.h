@@ -7,6 +7,8 @@
 #include "camera.h"
 #include "world.h"
 
-void roads_draw(const World *w, const CameraState *cam, int screenW, int screenH, f32 time);
+struct Env;
+void roads_draw(const World *w, const CameraState *cam, int screenW, int screenH,
+                f32 time, const struct Env *env);
 
 #endif // NF_ROADS_H

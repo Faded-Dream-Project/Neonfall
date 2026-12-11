@@ -6,6 +6,7 @@
 // at district boundaries. Everything is culled by the visible x-range.
 // ---------------------------------------------------------------------------
 #include "roads.h"
+#include "environment.h"
 
 #include "raylib.h"
 
@@ -19,7 +20,8 @@ static inline f32 vy(const View *v, f32 y) { return v->origin.y + y * v->zoom; }
 
 // one elevated deck: surface, rails, lane markings, pillars, cross bracing
 static void draw_highway(const View *v, WorldRect vis, f32 y, f32 thick,
-                         f32 time, Color deck, Color rail) {
+                         f32 time, Color deck, Color rail,
+                         const World *w, const Env *env) {
     f32 x0 = vis.x - 60.0f, x1 = vis.x + vis.w + 60.0f;
     f32 z = v->zoom;
 
@@ -64,12 +66,13 @@ static void draw_highway(const View *v, WorldRect vis, f32 y, f32 thick,
     i32 l1 = (i32)ceilf(x1 / 480.0f) + 1;
     for (i32 l = l0; l <= l1; l++) {
         f32 lx = l * 480.0f + 160.0f;
+        f32 dl = env->districtLight[world_district_at(w, lx)];
         DrawLine((int)vx(v, lx), (int)vy(v, y - 6.0f),
                  (int)vx(v, lx), (int)vy(v, y - 34.0f), (Color){ 60, 62, 80, 255 });
         DrawCircle((int)vx(v, lx), (int)vy(v, y - 36.0f), 2.5f * z,
-                   (Color){ 255, 224, 150, 235 });
+                   nf_fade((Color){ 255, 224, 150, 255 }, (u8)(235 * dl)));
         DrawCircle((int)vx(v, lx), (int)vy(v, y - 36.0f), 9.0f * z,
-                   (Color){ 255, 224, 150, 26 });
+                   nf_fade((Color){ 255, 224, 150, 255 }, (u8)(30 * dl)));
     }
     (void)time;
 }
@@ -91,7 +94,8 @@ static void draw_ramp(const View *v, f32 bx, f32 yTop, f32 yBot, Color deck) {
                1.5f, (Color){ 70, 74, 95, 220 });
 }
 
-void roads_draw(const World *w, const CameraState *cam, int screenW, int screenH, f32 time) {
+void roads_draw(const World *w, const CameraState *cam, int screenW, int screenH,
+                f32 time, const Env *env) {
     WorldRect vis = cam_visible_rect(cam, NF_PARALLAX_MAIN, screenW, screenH);
     View view = { { screenW * 0.5f - cam->x * cam->zoom,
                     screenH * 0.5f - cam->y * cam->zoom }, cam->zoom };
@@ -118,24 +122,25 @@ void roads_draw(const World *w, const CameraState *cam, int screenW, int screenH
                       (int)(34 * z + 0.5f), (int)(2 * z + 0.5f),
                       (Color){ 240, 210, 80, 110 });
     }
-    // street lamps on the sidewalk
+    // street lamps on the sidewalk (dimmed by the district blackout)
     i32 l0 = (i32)floorf(x0 / 300.0f) - 1;
     i32 l1 = (i32)ceilf(x1 / 300.0f) + 1;
     for (i32 l = l0; l <= l1; l++) {
         f32 lx = l * 300.0f + 90.0f;
+        f32 dl = env->districtLight[world_district_at(w, lx)];
         DrawLine((int)vx(v, lx), (int)vy(v, NF_Y_STREET - 4.0f),
                  (int)vx(v, lx), (int)vy(v, NF_Y_STREET - 58.0f), (Color){ 55, 60, 78, 255 });
         DrawCircle((int)vx(v, lx), (int)vy(v, NF_Y_STREET - 60.0f), 2.6f * z,
-                   (Color){ 255, 236, 190, 240 });
+                   nf_fade((Color){ 255, 236, 190, 255 }, (u8)(240 * dl)));
         DrawCircle((int)vx(v, lx), (int)vy(v, NF_Y_STREET - 60.0f), 11.0f * z,
-                   (Color){ 255, 236, 190, 22 });
+                   nf_fade((Color){ 255, 236, 190, 255 }, (u8)(26 * dl)));
     }
 
     // --- elevated highways --------------------------------------------------
     draw_highway(v, vis, NF_Y_HIGHWAY_MID, 46.0f, time,
-                 (Color){ 26, 27, 40, 255 }, (Color){ 66, 70, 92, 255 });
+                 (Color){ 26, 27, 40, 255 }, (Color){ 66, 70, 92, 255 }, w, env);
     draw_highway(v, vis, NF_Y_HIGHWAY_TOP, 42.0f, time,
-                 (Color){ 22, 23, 35, 255 }, (Color){ 58, 62, 84, 255 });
+                 (Color){ 22, 23, 35, 255 }, (Color){ 58, 62, 84, 255 }, w, env);
 
     // ramps at district boundaries (top->mid, mid->street) — one per boundary
     for (int di = 1; di < w->districtCount; di++) {
