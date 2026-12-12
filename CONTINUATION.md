@@ -19,6 +19,32 @@
 | v2 P2 billboards | done: 92 ad lines, all formats, itest_p2 9-14 readable ads |
 | v3 Phase A "fix what is wrong" | done, see below |
 
+## v3 Phase B (sci-fi sky) — done
+
+New `src/sky.c`/`sky.h`. The sky = live gradient (env tables) + one cached
+RenderTexture (960x540: value-noise nebula, 240 stars, orbital ring arcs;
+rebuilt only when scenery/seed changes, blitted with a night tint) + live
+elements: detailed moon or ringed planet (parallax drift), satellites,
+comet streak, aurora ribbons, rotating searchlights, horizon
+megastructures (space elevator + climber), glowing sky-lane traffic
+(two lanes above the towers), weather fog veil. City-owned sky lights dim
+during blackouts. Ad blimps moved into the visible band (world y
+4800-4940) so they actually appear at the default framing.
+**Draw-call instrumentation** (`src/glcount.c` + Makefile --wrap): DC =
+real draw-call estimate (batch flush events: texture-change entries +
+scissor toggles, matching raylib 6.2's batch semantics; buffer-overflow
+flushes add ~PRM*3/8192), API = raw draw-API calls, PRM = estimated
+primitives. All three print in the FPS overlay and the SHOT log lines.
+**Budget run** (`--selftest-budget`: zoom pinned 0.35, storm/heavy rain,
+1080p): DC 186-196 (bar 400), PRM 14,900-15,800 (bar 25,000), API ~3,600.
+LOD added to hold it: far cars = body + light bar, far megas use the
+emission strip, one rain line per drop (DrawLineEx), ground rubble dots
+and LED scanlines skipped at low zoom. 3200-frame soak clean; ASan/LSan
+clean (only the known Mesa GLX driver-internal leaks); env analyzer
+recalibrated for the new sky (blackout/CRT checks now measure the CITY
+band because the sky legitimately keeps glowing; rain-haze check uses the
+grey-tint metric, 10x observed; CRT scanlines 13%).
+
 ## v3 Phase A (fix what the owner saw) — done
 
 Ad layer reworked end-to-end on strict GEOMETRIC rules (pixel statistics are

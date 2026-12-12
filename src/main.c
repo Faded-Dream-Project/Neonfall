@@ -6,6 +6,8 @@
 #include "render.h"
 #include "hud.h"
 #include "font.h"
+#include "sky.h"
+#include "font.h"
 #include "roads.h"
 #include "stats.h"
 
@@ -304,6 +306,8 @@ static void parse_args(App *app, int argc, char **argv, bool *randomSeed,
             }
         } else if (strcmp(argv[i], "--selftest-layout") == 0) {
             *layoutOnly = true;
+        } else if (strcmp(argv[i], "--selftest-budget") == 0) {
+            app->budgetTest = true;
         } else if (strcmp(argv[i], "--debug-buttons") == 0) {
             app->debugButtons = true;
         } else if (strcmp(argv[i], "--no-tour") == 0) {
@@ -359,6 +363,11 @@ int main(int argc, char **argv) {
     env_init(&app.env);
     world_generate(&app.world, app.seed);   // world first — billboards attach
     app.bills = billboards_create(&app.world, app.seed);   // to its buildings
+    {
+        SkyParams sp;
+        sky_params_default(&sp, app.seed);
+        sky_set_params(&sp);
+    }
     printf("GEN buildings=%d ads=%d\n", app.world.buildingCount, app.bills->count);
     app.screenW = GetScreenWidth();
     app.screenH = GetScreenHeight();
@@ -377,6 +386,7 @@ int main(int argc, char **argv) {
     if (layoutOnly) {
         int rc = selftest_layout(&app);
         env_shutdown(&app.env);
+        sky_shutdown();
         traffic_destroy(app.traffic);
         people_destroy(app.people);
         billboards_destroy(app.bills);
@@ -457,7 +467,22 @@ int main(int argc, char **argv) {
 
         frame++;
         if (app.selftestFrames >= 0 && frame >= app.selftestFrames) app.quit = true;
-        if (app.selftestFrames >= 0 && !app.noTour) {
+        if (app.budgetTest && app.selftestFrames >= 0) {
+            // budget run: the heaviest framing (zoom pinned low, heavy
+            // weather), stepping across the world. The SHOT lines carry
+            // D (draw calls) / PRM (primitives) for the budget report.
+            app.cam.targetZoom = 0.35f;
+            app.cam.zoom = 0.35f;
+            if (frame == 12) env_set_weather(&app.env, WX_STORM);
+            if (frame == 402) env_set_weather(&app.env, WX_HEAVYRAIN);
+            if (frame % 400 == 80) {
+                int di = (frame / 400) % app.world.districtCount;
+                const District *d = &app.world.districts[di];
+                app.cam.x = (d->x0 + d->x1) * 0.5f;
+                app.cam.y = NF_Y_STREET - 300.0f;
+            }
+        }
+        if (app.selftestFrames >= 0 && !app.noTour && !app.budgetTest) {
             // Self-test world tour: every 300 frames jump to the next district
             // (exercises culling at wildly different spots), slow-pan between
             // jumps, and breathe the zoom for layer coverage.
@@ -489,7 +514,7 @@ int main(int argc, char **argv) {
             snprintf(name, sizeof(name), "%.250s/shot_%05ld.png",
                      app.selftestDir, frame);
             TakeScreenshot(name);
-            printf("SHOT %s cam=(%.0f,%.0f) zoom=%.2f tod=%s wx=%s se=%s pause=%d sky=(%d,%d,%d)(%d,%d,%d) blend=%.2f elms B%d/BB%d/C%d/P%d/S%d/A%d\n", name,
+            printf("SHOT %s cam=(%.0f,%.0f) zoom=%.2f tod=%s wx=%s se=%s pause=%d sky=(%d,%d,%d)(%d,%d,%d) blend=%.2f elms B%d/BB%d/C%d/P%d/S%d/A%d D%d/API%d/PRM%d/SKY%d\n", name,
                    app.cam.x, app.cam.y, app.cam.zoom,
                    env_tod_name(&app.env), env_weather_name(&app.env),
                    env_season_name(&app.env), (int)app.hud.paused,
@@ -498,11 +523,14 @@ int main(int argc, char **argv) {
                    app.env.blend,
                    nf_stats_get(NF_ST_BUILDINGS), nf_stats_get(NF_ST_BILLBOARDS),
                    nf_stats_get(NF_ST_CARS), nf_stats_get(NF_ST_PEOPLE),
-                   nf_stats_get(NF_ST_SIL), nf_stats_get(NF_ST_ADS16));
+                   nf_stats_get(NF_ST_SIL), nf_stats_get(NF_ST_ADS16),
+                   nf_stats_get(NF_ST_DRAWS), nf_stats_get(NF_ST_API),
+                   nf_stats_get(NF_ST_PRIMS), nf_stats_get(NF_ST_SKY));
         }
     }
 
     env_shutdown(&app.env);
+    sky_shutdown();
     traffic_destroy(app.traffic);
     people_destroy(app.people);
     billboards_destroy(app.bills);

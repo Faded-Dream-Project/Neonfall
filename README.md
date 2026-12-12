@@ -73,9 +73,20 @@ All of these are also clickable buttons on the right-side toggle panel.
   area), each owned by one of **8 fictional corporations** with its own neon
   palette, facade tones, window tint/density and skyline character, one
   forced megatower and occasional plaza gaps.
-- **5 depth layers**: star sky + moon, far skyline silhouettes, distant
-  towers, mid city, main street layer, and a close foreground layer of
-  utility poles, sagging cables, hanging signs and steam vents.
+- **5 depth layers**: the layered sci-fi sky (below), far skyline
+  silhouettes, distant towers, mid city, main street layer, and a close
+  foreground layer of short street furniture (junction boxes, bollards,
+  cable spools, traffic signs, steam vents — nothing tall enough to cross
+  the sky; `--selftest-layout` enforces the 150 px cap).
+- **Science-fiction sky** (`src/sky.c`): multi-band gradient from the
+  environment tables, value-noise nebula clouds, 240 stars and orbital ring
+  arcs baked into a cached RenderTexture (rebuilt only when the scenery or
+  seed changes), a detailed moon (craters, crescent) or ringed planet with
+  latitude bands, blinking satellites, a periodic comet streak, aurora
+  ribbons, rotating searchlights, horizon megastructures (space elevator
+  with a crawling climber light), glowing sky-lane traffic weaving above
+  the towers, and the ad blimps. City-owned sky lights (searchlights,
+  sky-lane traffic) go dark during blackouts.
 - **Buildings**: setback tiers, windows drawn as run-length merged strips
   from position hashes (stable, some flickering), neon edge strips, rooftop
   details (beacons, water tanks, dishes, AC units, spires), procedural
@@ -107,7 +118,13 @@ All of these are also clickable buttons on the right-side toggle panel.
   seasons, smooth blends, rain/snow particles, lightning storms, fog/smog
   haze, blackout events, neon glow and CRT toggles.
 - **HUD**: clock, seed, weather readouts, district + corp banner, news
-  ticker, minimap, toggle panel, pause menu. Everything is drawn in the
+  ticker, minimap, toggle panel, pause menu. The FPS overlay prints the
+  frame budget: **DC** (real draw-call estimate — batch flush events,
+  counted via link-time instrumentation in `src/glcount.c`), **API**
+  (raw raylib draw-API calls, which raylib batches) and **PRM**
+  (estimated primitives). At the heaviest framing (zoom 0.35, heavy
+  weather, 1080p) Neonfall holds ~190 draw calls and ~15,000 primitives
+  — run `./neonfall --selftest-budget --selftest 1200 DIR` to measure. Everything is drawn in the
   embedded cyberpunk display font (Orbitron, SIL OFL 1.1, see
   `licenses/OFL-Orbitron.txt`), every button is sized from its measured
   text (labels can never clip) and the whole UI scales with the window
@@ -143,6 +160,8 @@ src/
   render.c/h     layer composition, culling, post effects
   hud.c/h        HUD, minimap, toggle panel, boot, pause menu
   cursor.c/h     custom reticle
+  sky.c/h        layered sci-fi sky (cache + live elements)
+  glcount.c      link-time draw-call/primitive instrumentation
 tests/           worlddump / repro / logotest + scripts/ (Xvfb test rig)
 ```
 

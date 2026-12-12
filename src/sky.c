@@ -1,0 +1,491 @@
+// ---------------------------------------------------------------------------
+// sky.c — see sky.h. Everything here is deterministic from the seed.
+//
+// Budget (primitives per frame, measured in the FPS overlay as SKY):
+//   1 gradient (2 rects) + 1 cache blit + celestial (<= 12) + satellites
+//   (<= 10) + comet (<= 6) + aurora (<= 48) + searchlights (<= 4) +
+//   megastructures (<= 28) + sky lanes (<= 60)  ->  well under 200.
+// ---------------------------------------------------------------------------
+#include "sky.h"
+#include "environment.h"
+#include "stats.h"
+
+#include "raylib.h"
+#include <stdlib.h>
+#include <string.h>
+
+// ---------------------------------------------------------------------------
+// state
+static SkyParams s_params;
+static bool s_ready = false;
+static RenderTexture2D s_rt;
+static int s_rtW = 960, s_rtH = 540;
+
+// ---------------------------------------------------------------------------
+// value noise + fbm (for the nebula clouds)
+static f32 vnoise(f32 x, f32 y, u32 seed) {
+    i32 xi = (i32)floorf(x), yi = (i32)floorf(y);
+    f32 xf = x - (f32)xi, yf = y - (f32)yi;
+    u32 sa = seed * 1274126177u;
+    u32 h00 = nf_hash_u32((u32)xi * 374761393u + (u32)yi * 668265263u + sa);
+    u32 h10 = nf_hash_u32((u32)(xi + 1) * 374761393u + (u32)yi * 668265263u + sa);
+    u32 h01 = nf_hash_u32((u32)xi * 374761393u + (u32)(yi + 1) * 668265263u + sa);
+    u32 h11 = nf_hash_u32((u32)(xi + 1) * 374761393u + (u32)(yi + 1) * 668265263u + sa);
+    f32 n00 = (h00 & 0xffffu) / 65536.0f, n10 = (h10 & 0xffffu) / 65536.0f;
+    f32 n01 = (h01 & 0xffffu) / 65536.0f, n11 = (h11 & 0xffffu) / 65536.0f;
+    f32 sx = xf * xf * (3.0f - 2.0f * xf), sy = yf * yf * (3.0f - 2.0f * yf);
+    return nf_lerpf(nf_lerpf(n00, n10, sx), nf_lerpf(n01, n11, sx), sy);
+}
+
+static f32 fbm(f32 x, f32 y, u32 seed) {
+    return vnoise(x, y, seed) * 0.55f +
+           vnoise(x * 2.13f, y * 2.13f, seed + 7u) * 0.30f +
+           vnoise(x * 4.31f, y * 4.31f, seed + 13u) * 0.15f;
+}
+
+// ---------------------------------------------------------------------------
+// cache build: stars + nebula + ring arcs, all at "infinite distance"
+static void build_cache(void) {
+    if (s_rt.id == 0) s_rt = LoadRenderTexture(s_rtW, s_rtH);
+    BeginTextureMode(s_rt);
+    ClearBackground(BLANK);
+
+    // nebula: value-noise clouds painted into an image, then blitted (soft
+    // blur from the upscale is exactly the look we want)
+    {
+        const int NW = 480, NH = 270;
+        Image img = GenImageColor(NW, NH, BLANK);
+        Color *px = (Color *)img.data;
+        u32 seed = (u32)(s_params.seed >> 32);
+        for (int y = 0; y < NH; y++) {
+            for (int x = 0; x < NW; x++) {
+                f32 n = fbm(x * 0.020f, y * 0.030f, seed);
+                // two horizontal cloud bands, denser toward the top third
+                f32 band = 1.0f;
+                if (y < NH * 0.16f) band = 0.15f;
+                else if (y > NH * 0.68f) band = nf_clampf(1.2f - (y - NH * 0.68f) / (NH * 0.3f), 0.0f, 1.0f);
+                f32 a = nf_clampf((n - 0.44f) * 2.6f, 0.0f, 1.0f) * 118.0f * band;
+                Color c = nf_lerp_color(s_params.nebulaA, s_params.nebulaB,
+                                        vnoise(x * 0.012f, y * 0.012f, seed + 31u));
+                px[y * NW + x] = (Color){ c.r, c.g, c.b, (u8)a };
+            }
+        }
+        Texture2D neb = LoadTextureFromImage(img);
+        UnloadImage(img);
+        DrawTexturePro(neb, (Rectangle){ 0, 0, (f32)NW, (f32)NH },
+                      (Rectangle){ 0, 0, (f32)s_rtW, (f32)s_rtH },
+                      (Vector2){ 0, 0 }, 0.0f, WHITE);
+        UnloadTexture(neb);
+    }
+
+    // stars: hash positions, some with a cross flare; the lowest band stays
+    // clear (that is where the city glow lives)
+    {
+        u32 seed = (u32)(s_params.seed & 0xffffffffu);
+        for (int i = 0; i < s_params.starCount; i++) {
+            u32 h = nf_hash_u32((u32)i * 2654435761u + seed);
+            int x = (int)(h % (u32)s_rtW);
+            int y = (int)((h >> 12) % (u32)(s_rtH * 3 / 4));
+            u8 b = 120 + (u8)((h >> 24) & 127);
+            Color c = (h & 15) < 2 ? (Color){ 190, 210, 255, b }
+                                   : (Color){ 235, 240, 252, b };
+            DrawPixel(x, y, c);
+            if (((h >> 8) & 15) == 0) {   // a few flares
+                DrawPixel(x - 1, y, nf_fade(c, 90));
+                DrawPixel(x + 1, y, nf_fade(c, 90));
+                DrawPixel(x, y - 1, nf_fade(c, 90));
+                DrawPixel(x, y + 1, nf_fade(c, 90));
+            }
+        }
+    }
+
+    // orbital ring arcs: concentric ellipse arcs across the upper sky
+    if (s_params.ringArcs) {
+        Color arc = s_params.ringCol;
+        for (int k = 0; k < 3; k++) {
+            f32 rx = 1500.0f + k * 90.0f, ry = 330.0f + k * 70.0f;
+            Vector2 pts[42];
+            for (int i = 0; i <= 40; i++) {
+                f32 a = PI * (0.08f + 0.84f * i / 40.0f);
+                pts[i].x = s_rtW * 0.5f + cosf(a) * rx;
+                pts[i].y = 640.0f + sinf(a) * ry;
+            }
+            DrawLineStrip(pts, 41, nf_fade(arc, (u8)(170 - k * 40)));
+        }
+    }
+
+    EndTextureMode();
+}
+
+void sky_set_params(const SkyParams *p) {
+    bool changed = !s_ready ||
+                   p->sceneryId != s_params.sceneryId ||
+                   p->seed != s_params.seed ||
+                   p->hasPlanet != s_params.hasPlanet ||
+                   p->ringArcs != s_params.ringArcs ||
+                   p->starCount != s_params.starCount ||
+                   memcmp(&p->nebulaA, &s_params.nebulaA, sizeof(Color)) != 0 ||
+                   memcmp(&p->ringCol, &s_params.ringCol, sizeof(Color)) != 0;
+    s_params = *p;
+    if (changed) build_cache();
+    s_ready = true;
+}
+
+// The default (NEON MEGACITY) sky parameters; Phase C's scenery system
+// passes its own variants through sky_set_params.
+void sky_params_default(SkyParams *out, u64 seed) {
+    memset(out, 0, sizeof(*out));
+    out->sceneryId = 0;
+    out->seed = seed;
+    out->hasPlanet = false;               // detailed moon
+    out->planetU = 0.72f;
+    out->planetV = 0.15f;
+    out->planetR = 46.0f;
+    out->planetCol = (Color){ 235, 238, 250, 255 };
+    out->planetDeep = (Color){ 148, 156, 178, 255 };
+    out->ringCol = (Color){ 150, 170, 210, 255 };
+    out->nebulaA = (Color){ 96, 30, 92, 255 };    // magenta band
+    out->nebulaB = (Color){ 24, 66, 120, 255 };   // cyan-blue band
+    out->ringArcs = true;
+    out->arcCol = (Color){ 120, 140, 190, 255 };
+    out->auroraCol = (Color){ 70, 240, 200, 255 };
+    out->megaStyle = 1;                  // space elevator
+    out->megaCol = (Color){ 24, 28, 44, 255 };
+    out->searchlights = 3;
+    out->searchCol = (Color){ 140, 220, 255, 255 };
+    out->starCount = 240;
+    out->skyLaneCol = (Color){ 150, 220, 255, 255 };
+}
+
+void sky_shutdown(void) {
+    if (s_rt.id != 0) UnloadRenderTexture(s_rt);
+    s_rt.id = 0;
+    s_ready = false;
+}
+
+// ---------------------------------------------------------------------------
+// live parts
+static void draw_celestial(const SkyParams *p, const CameraState *cam,
+                           int screenW, int screenH, f32 night, f32 time,
+                           const struct Env *env) {
+    f32 z = cam->zoom;
+    // slow parallax drift; wraps so the body always comes back
+    f32 span = (f32)screenW * 1.6f;
+    f32 sx = (f32)screenW * p->planetU - fmodf(cam->x * 0.004f * z, span);
+    if (sx < -200.0f) sx += span;
+    if (sx > (f32)screenW + 200.0f) sx -= span;
+    f32 sy = (f32)screenH * p->planetV;
+
+    if (p->hasPlanet) {
+        f32 r = p->planetR * nf_clampf((f32)screenH / 1080.0f, 0.7f, 1.4f);
+        // rings behind the planet (upper arc)
+        Vector2 back[26], front[26];
+        for (int i = 0; i <= 24; i++) {
+            f32 a = PI * (i / 24.0f);
+            f32 x = cosf(a) * r * 2.15f;
+            f32 y = sinf(a) * r * 0.42f - r * 0.18f;
+            back[i].x = sx + x; back[i].y = sy + y;
+            front[i].x = sx - x; front[i].y = sy - y;
+        }
+        Color ring = nf_fade(p->ringCol, (u8)(215 * night));
+        DrawLineStrip(back, 25, ring);
+        // body with latitude bands (scissored to the disc)
+        int bx = (int)(sx - r), by = (int)(sy - r), bd = (int)(r * 2.0f) + 1;
+        if (bx < (f32)screenW && bx + bd > 0 && by < (f32)screenH && by + bd > 0) {
+            BeginScissorMode(bx, by, bd, bd);
+            DrawCircle((int)sx, (int)sy, (int)r, p->planetCol);
+            DrawCircle((int)sx, (int)sy, (int)(r * 0.97f),
+                       nf_lerp_color(p->planetCol, p->planetDeep, 0.35f));
+            for (int b = 0; b < 3; b++) {
+                f32 byy = sy - r * 0.55f + r * 0.45f * (b + 0.5f);
+                DrawRectangle(bx, (int)byy, bd, (int)(r * 0.16f) + 1,
+                              nf_fade(p->planetDeep, 90));
+            }
+            // night-side terminator
+            DrawCircle((int)(sx + r * 0.38f), (int)sy, (int)(r * 0.99f),
+                       nf_fade(p->planetDeep, 150));
+            EndScissorMode();
+            nf_stats_add(NF_ST_SKY, 8);
+            DrawLineStrip(front, 25, ring);
+            nf_stats_add(NF_ST_SKY, 2);
+        }
+    } else {
+        // detailed moon: disc, maria craters, crescent shadow, rim glow
+        f32 r = p->planetR * nf_clampf((f32)screenH / 1080.0f, 0.7f, 1.4f);
+        Color body = nf_fade(p->planetCol, (u8)(242 * night));
+        if (env->glowOn)
+            DrawCircle((int)sx, (int)sy, (int)(r * 1.7f),
+                       nf_fade(p->planetCol, (u8)(16 * night)));
+        DrawCircle((int)sx, (int)sy, (int)r, body);
+        Color deep = nf_fade(p->planetDeep, (u8)(215 * night));
+        u32 seed = (u32)(p->seed & 0xffffu);
+        for (int c = 0; c < 8; c++) {
+            u32 h = nf_hash_u32(seed + (u32)c * 2246822519u);
+            f32 cr = r * (0.07f + ((h >> 16) & 15) * 0.011f);
+            f32 cx = sx + (f32)((h & 63) - 32) * 0.022f * r;
+            f32 cy = sy + (f32)(((h >> 8) & 63) - 32) * 0.022f * r;
+            if ((cx - sx) * (cx - sx) + (cy - sy) * (cy - sy) < (r - cr) * (r - cr))
+                DrawCircle((int)cx, (int)cy, (int)cr, deep);
+        }
+        // crescent: sky-colored disc offset toward the light side
+        DrawCircle((int)(sx - r * 0.5f), (int)(sy - r * 0.12f), (int)(r * 0.96f),
+                   nf_fade(env->sky[0], (u8)(235 * night)));
+        nf_stats_add(NF_ST_SKY, 12);
+    }
+    (void)time;
+}
+
+static void draw_satellites(int screenW, int screenH, f32 night, f32 time) {
+    if (night < 0.25f) return;
+    for (int i = 0; i < 6; i++) {
+        u32 h = nf_hash_u32((u32)i * 2654435761u + 911u);
+        f32 y = (f32)((h >> 8) % (u32)(screenH * 2 / 5)) + 12.0f;
+        f32 speed = 4.0f + (h & 15);
+        f32 x = fmodf((f32)(h % 2000) + time * speed, (f32)screenW + 80.0f) - 40.0f;
+        bool blink = fmodf(time * (0.6f + ((h >> 4) & 7) * 0.11f) + (h & 31), 2.4f) < 0.9f;
+        if (!blink) continue;
+        DrawPixel((int)x, (int)y, (Color){ 220, 230, 255, (u8)(200 * night) });
+        if ((h & 7) == 0) {   // one has a solar panel glint
+            DrawPixel((int)x - 1, (int)y, (Color){ 150, 160, 190, (u8)(140 * night) });
+            DrawPixel((int)x + 1, (int)y, (Color){ 150, 160, 190, (u8)(140 * night) });
+        }
+    }
+    nf_stats_add(NF_ST_SKY, 8);
+}
+
+static void draw_comet(int screenW, int screenH, f32 night, f32 time) {
+    if (night < 0.3f) return;
+    f32 period = 34.0f;
+    f32 phase = fmodf(time, period);
+    if (phase > 3.6f) return;
+    f32 t = phase / 3.6f;
+    f32 x = (f32)screenW * 0.78f - t * (f32)screenW * 0.98f;
+    f32 y = (f32)screenH * 0.06f + t * (f32)screenH * 0.30f;
+    for (int i = 0; i < 5; i++) {
+        f32 k = (f32)i / 5.0f;
+        Color c = nf_fade((Color){ 210, 225, 255, 255 },
+                          (u8)((200 - i * 38) * night * (0.4f + 0.6f * t)));
+        DrawLine((int)(x + k * 26.0f), (int)(y - k * 8.0f),
+                 (int)(x + (k + 0.2f) * 26.0f), (int)(y - (k + 0.2f) * 8.0f), c);
+    }
+    nf_stats_add(NF_ST_SKY, 6);
+}
+
+static void draw_aurora(const SkyParams *p, int screenW, int screenH,
+                        f32 night, f32 time) {
+    if (night < 0.35f) return;
+    for (int ribbon = 0; ribbon < 3; ribbon++) {
+        f32 baseY = (f32)screenH * (0.10f + ribbon * 0.075f);
+        f32 phase = time * (0.22f + ribbon * 0.08f);
+        f32 alpha = 60.0f * night * (0.5f + 0.5f * sinf(time * 0.4f + ribbon * 2.1f));
+        if (alpha < 6.0f) continue;
+        for (int s = 0; s < 16; s++) {
+            f32 x0 = (s / 16.0f) * (f32)screenW;
+            f32 w = (f32)screenW / 16.0f + 2.0f;
+            f32 sway = sinf(phase + s * 0.55f + ribbon) * 14.0f;
+            f32 h = (58.0f + 26.0f * sinf(phase * 1.3f + s * 0.8f)) *
+                    nf_clampf(night, 0.0f, 1.0f);
+            Color top = nf_fade(p->auroraCol, 0);
+            Color bot = nf_fade(p->auroraCol, (u8)alpha);
+            DrawRectangleGradientV((int)x0, (int)(baseY + sway), (int)w, (int)h,
+                                  bot, top);
+        }
+    }
+    nf_stats_add(NF_ST_SKY, 48);
+}
+
+// rotating searchlight beams from behind the skyline
+static void draw_searchlights(const SkyParams *p, const CameraState *cam,
+                              int screenW, int screenH, f32 night, f32 time,
+                              f32 cityLight) {
+    if (night < 0.30f) return;
+    night *= cityLight;   // they are city lights: out during a blackout
+    f32 z = cam->zoom;
+    Vector2 origin = { (f32)screenW * 0.5f - cam->x * 0.08f * z,
+                       (f32)screenH * 0.5f - cam->y * 0.08f * z };
+    f32 baseY = 520.0f * z;   // just above the far skyline in layer space
+    for (int i = 0; i < p->searchlights; i++) {
+        u32 h = nf_hash_u32((u32)i * 40503u + (u32)(s_params.seed & 0xffffu));
+        f32 bx = origin.x + ((h % 24000) + 800.0f) * 0.08f * z;
+        if (bx < -80.0f || bx > (f32)screenW + 80.0f) continue;
+        f32 ang = sinf(time * 0.23f + i * 2.2f) * 0.5f;
+        f32 len = (f32)screenH * 1.15f;
+        f32 dx = sinf(ang) * len, dy = -cosf(ang) * len;
+        Color c = nf_fade(p->searchCol, (u8)(26 * night));
+        DrawTriangle((Vector2){ bx - 10.0f * z, origin.y + baseY },
+                     (Vector2){ bx + 10.0f * z, origin.y + baseY },
+                     (Vector2){ bx + dx, origin.y + baseY + dy }, c);
+        DrawTriangle((Vector2){ bx - 10.0f * z, origin.y + baseY },
+                     (Vector2){ bx + dx, origin.y + baseY + dy },
+                     (Vector2){ bx - 10.0f * z - 1.0f, origin.y + baseY }, c);
+    }
+    nf_stats_add(NF_ST_SKY, 4);
+}
+
+// horizon megastructures at a deep parallax (behind the skyline layer)
+static void draw_megastructures(const SkyParams *p, const CameraState *cam,
+                                int screenW, int screenH, f32 time) {
+    if (p->megaStyle == 0) return;
+    f32 z = cam->zoom;
+    Vector2 origin = { (f32)screenW * 0.5f - cam->x * 0.08f * z,
+                       (f32)screenH * 0.5f - cam->y * 0.08f * z };
+    // layer-space horizon (matches the skyline layer's ground line)
+    f32 horizon = NF_WORLD_H * 0.86f * 0.10f;
+    Color col = p->megaCol;
+    u32 seed = (u32)(s_params.seed >> 40);
+
+    if (p->megaStyle == 1) {
+        // space elevator: tether, ground station, climber
+        i32 cell = 13000;
+        f32 visX = cam->x * 0.08f;
+        i32 i0 = (i32)floorf((visX - (f32)screenW) / (f32)cell) - 1;
+        i32 i1 = (i32)ceilf((visX + (f32)screenW * 1.5f) / (f32)cell) + 1;
+        for (i32 i = i0; i <= i1; i++) {
+            u32 h = nf_hash_u32((u32)i * 2654435761u + seed);
+            f32 mx = (f32)i * (f32)cell + (h % 4000) * 0.9f;
+            f32 sx = origin.x + mx * z;
+            if (sx < -100.0f || sx > (f32)screenW + 100.0f) continue;
+            f32 base = origin.y + horizon * z;
+            DrawLineEx((Vector2){ sx, base }, (Vector2){ sx, -240.0f * z },
+                       nf_maxf(1.0f, 2.6f * z), col);
+            // ground anchor station
+            DrawRectangle((int)(sx - 26.0f * z), (int)(base - 16.0f * z),
+                          (int)(52.0f * z) + 1, (int)(18.0f * z) + 1, col);
+            // climber light crawling up/down
+            f32 ct = fmodf(time * 0.05f + (h & 15) * 0.07f, 1.0f);
+            f32 cy = base - 20.0f - ct * 700.0f;
+            DrawRectangle((int)(sx - 2.5f * z), (int)(origin.y + cy * z),
+                          (int)(5.0f * z) + 1, (int)(7.0f * z) + 1,
+                          (Color){ 255, 230, 160, 235 });
+            // top station far above
+            DrawRectangle((int)(sx - 9.0f * z), (int)(origin.y - 780.0f * z),
+                          (int)(18.0f * z) + 1, (int)(8.0f * z) + 1, col);
+        }
+        nf_stats_add(NF_ST_SKY, 12);
+    } else if (p->megaStyle == 2) {
+        // arcology domes: huge half-domes on the far horizon
+        i32 cell = 5200;
+        f32 visX = cam->x * 0.08f;
+        i32 i0 = (i32)floorf((visX - (f32)screenW) / (f32)cell) - 1;
+        i32 i1 = (i32)ceilf((visX + (f32)screenW) / (f32)cell) + 1;
+        for (i32 i = i0; i <= i1; i++) {
+            u32 h = nf_hash_u32((u32)i * 2246822519u + seed);
+            if ((h & 3) == 0) continue;
+            f32 mx = (f32)i * (f32)cell + (h % 900) * 0.8f;
+            f32 sx = origin.x + mx * z;
+            if (sx < -400.0f || sx > (f32)screenW + 400.0f) continue;
+            f32 r = (140.0f + ((h >> 8) & 127)) * z;
+            f32 base = origin.y + horizon * z;
+            DrawEllipse((int)sx, (int)base, (int)r, (int)(r * 0.62f), col);
+            // arch ribs
+            for (int k = 1; k < 4; k++)
+                DrawLine((int)(sx - r + k * r * 0.25f * 2.0f * 0.25f + r * 0.25f * k * 0.5f),
+                         (int)base,
+                         (int)(sx - r * 0.8f + k * r * 0.45f), (int)(base - r * 0.55f),
+                         nf_fade(col, 160));
+        }
+        nf_stats_add(NF_ST_SKY, 14);
+    } else if (p->megaStyle == 3) {
+        // skybridges: long thin spans with tiny lights between far towers
+        for (int k = 0; k < 2; k++) {
+            f32 spanY = horizon - 40.0f - k * 26.0f;
+            for (i32 seg = -1; seg < 40; seg++) {
+                u32 h = nf_hash_u32((u32)seg * 40503u + seed + (u32)k * 77u);
+                f32 x0 = (f32)seg * 2400.0f + (h % 600);
+                f32 x1 = x0 + 1400.0f + (h >> 8) % 900;
+                f32 sx0 = origin.x + x0 * z, sx1 = origin.x + x1 * z;
+                if (sx1 < -50.0f || sx0 > (f32)screenW + 50.0f) continue;
+                DrawLine((int)sx0, (int)(origin.y + spanY * z),
+                         (int)sx1, (int)(origin.y + spanY * z), col);
+                DrawLine((int)sx0, (int)(origin.y + (spanY - 14.0f) * z),
+                         (int)sx1, (int)(origin.y + (spanY - 14.0f) * z),
+                         nf_fade(col, 140));
+                // pylons at the ends
+                DrawLine((int)sx0, (int)(origin.y + spanY * z),
+                         (int)sx0, (int)(origin.y + (spanY - 90.0f) * z), col);
+                DrawLine((int)sx1, (int)(origin.y + spanY * z),
+                         (int)sx1, (int)(origin.y + (spanY - 90.0f) * z), col);
+            }
+        }
+        nf_stats_add(NF_ST_SKY, 16);
+    }
+}
+
+// glowing sky-lane traffic between the towers (behind the buildings)
+static void draw_sky_lanes(const SkyParams *p, const CameraState *cam,
+                           int screenW, int screenH, f32 time, f32 night,
+                           f32 cityLight) {
+    static const f32 LANE_Y[2] = { 4680.0f, 4830.0f };
+    Vector2 origin = { (f32)screenW * 0.5f - cam->x * cam->zoom,
+                       (f32)screenH * 0.5f - cam->y * cam->zoom };
+    f32 z = cam->zoom;
+    for (int l = 0; l < 2; l++) {
+        f32 sy = origin.y + LANE_Y[l] * z;
+        if (sy < -20.0f || sy > (f32)screenH + 20.0f) continue;
+        // faint lane dashes
+        i32 d0 = (i32)floorf((origin.x > 0 ? -origin.x / z : origin.x / -z) / 160.0f) - 1;
+        (void)d0;
+        f32 xStart = -fmodf(cam->x * z, 160.0f * z) - 160.0f * z + origin.x - (f32)screenW * 0.5f;
+        for (f32 dx = xStart; dx < (f32)screenW + 60.0f; dx += 160.0f * z) {
+            if (dx < -20.0f) continue;
+            DrawRectangle((int)dx, (int)sy, (int)(14.0f * z) + 1, 1,
+                          nf_fade(p->skyLaneCol,
+                                  (u8)((40 + 40 * night) * cityLight)));
+        }
+        // vehicles: tiny glowing dots with light trails
+        for (int i = 0; i < 9; i++) {
+            u32 h = nf_hash_u32((u32)l * 77777u + (u32)i * 2654435761u +
+                                (u32)(s_params.seed >> 24));
+            f32 span = (f32)screenW + 260.0f;
+            f32 speed = (70.0f + (h & 63)) * ((l == 0) ? 1.0f : -1.0f);
+            f32 x = fmodf((f32)(h % 3000) + time * speed, span);
+            if (x < 0.0f) x += span;
+            x -= 130.0f;
+            f32 drift = sinf(time * 0.6f + (h & 31)) * 1.5f;
+            f32 y = sy + drift;
+            Color c = nf_fade(p->skyLaneCol, (u8)(235 * cityLight));
+            DrawRectangle((int)x, (int)y, 2, 2, c);
+            DrawLine((int)x - ((speed > 0) ? 10 : -10), (int)y, (int)x, (int)y,
+                     nf_fade(c, 120));
+        }
+        nf_stats_add(NF_ST_SKY, 24);
+    }
+}
+
+// ---------------------------------------------------------------------------
+void sky_draw(const Env *env, const CameraState *cam,
+              int screenW, int screenH, f32 time) {
+    if (!s_ready) return;
+    f32 night = nf_clampf(env->windows, 0.0f, 1.0f);
+
+    // 1. live gradient from the environment tables
+    int half = screenH / 2;
+    DrawRectangleGradientV(0, 0, screenW, half, env->sky[0], env->sky[1]);
+    DrawRectangleGradientV(0, half, screenW, half, env->sky[1], env->sky[2]);
+    nf_stats_add(NF_ST_SKY, 2);
+
+    // 2. static cache (stars + nebula + ring arcs), tinted by night
+    DrawTexturePro(s_rt.texture,
+                   (Rectangle){ 0, 0, (f32)s_rtW, -(f32)s_rtH },
+                   (Rectangle){ 0, 0, (f32)screenW, (f32)screenH },
+                   (Vector2){ 0, 0 }, 0.0f,
+                   nf_fade(WHITE, (u8)(255 * nf_clampf(0.12f + night * 0.88f, 0.0f, 1.0f))));
+    nf_stats_add(NF_ST_SKY, 1);
+
+    // 3. weather veil over the sky region
+    if (env->fog > 0.03f)
+        DrawRectangle(0, 0, screenW, (int)((f32)screenH * 0.62f),
+                      nf_fade(env->tint, (u8)(34 * env->fog)));
+
+    // 4. live elements
+    draw_celestial(&s_params, cam, screenW, screenH, night, time, env);
+    draw_satellites(screenW, screenH, night, time);
+    draw_comet(screenW, screenH, night, time);
+    draw_aurora(&s_params, screenW, screenH, night, time);
+    draw_megastructures(&s_params, cam, screenW, screenH, time);
+    // city-owned sky lights (searchlights, sky-lane traffic) fade out during
+    // a blackout; the sky itself keeps glowing like a real night sky
+    f32 cityLight = env->blackoutT > 0.0f ? 0.15f : 1.0f;
+    draw_searchlights(&s_params, cam, screenW, screenH, night, time, cityLight);
+    draw_sky_lanes(&s_params, cam, screenW, screenH, time, night, cityLight);
+}

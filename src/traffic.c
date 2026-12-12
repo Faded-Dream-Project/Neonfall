@@ -159,6 +159,19 @@ void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
         nf_stats_add(NF_ST_CARS, 1);
         int dir = lane_dir(l, c->lane);
 
+        // LOD: zoomed out the cars are a body and one light bar (2 draws
+        // instead of ~8; 300+ vehicles are visible at the lowest zoom)
+        if (z < 0.55f) {
+            DrawRectangle((int)sx, (int)sy, (int)sw + 1, (int)sh + 1, c->body);
+            Color lc = nf_fade(dir > 0 ? (Color){ 255, 200, 120, 255 }
+                                       : (Color){ 255, 40, 40, 255 },
+                               (u8)(235 * night));
+            f32 lx = dir > 0 ? sx + sw - 3.0f * z : sx;
+            DrawRectangle((int)lx, (int)(sy + sh * 0.3f),
+                          (int)(3 * z + 1), (int)(sh * 0.5f) + 1, lc);
+            continue;
+        }
+
         // contact shadow on the road surface (street + decks)
         if (c->level != 3) {
             f32 shY = sy + sh + (c->level == 0 ? 2.0f : 1.0f) * z;

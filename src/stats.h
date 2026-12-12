@@ -16,6 +16,13 @@ typedef enum {
     NF_ST_PEOPLE,
     NF_ST_SIL,          // parallax silhouette items
     NF_ST_ADS16,        // visible ads with >=16px text (readable at zoom 1)
+    NF_ST_SKY,          // sky draw operations (static cache + live elements)
+    NF_ST_DRAWS,        // real draw-call estimate: batch FLUSH events this
+                        // frame (texture switches + scissor toggles; the GPU
+                        // draws one batch per flush — see glcount.c)
+    NF_ST_API,          // raw raylib draw-API calls this frame (workload size;
+                        // raylib batches these, so this is NOT the draw count)
+    NF_ST_PRIMS,        // estimated primitives (quads/tris/lines) this frame
     NF_ST_COUNT_
 } NfStatSlot;
 

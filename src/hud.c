@@ -424,9 +424,12 @@ void hud_draw(Hud *h, App *app) {
     nf_text(TextFormat("SEASON %-7s", env_season_name(&app->env)),
             tr.x + 10.0f * ui, tr.y + 28.0f * ui, 11.0f * ui, HUD_TEXT);
     if (app->showFps) {
-        nf_text(TextFormat("%d FPS", GetFPS()),
+        nf_text(TextFormat("%d FPS  DC %d  API %d  PRM %d", GetFPS(),
+                           nf_stats_get(NF_ST_DRAWS), nf_stats_get(NF_ST_API),
+                           nf_stats_get(NF_ST_PRIMS)),
                 tr.x + 10.0f * ui, tr.y + 46.0f * ui, 11.0f * ui, HUD_CYAN);
-        nf_text(TextFormat("B%d BB%d C%d P%d", nf_stats_get(NF_ST_BUILDINGS),
+        nf_text(TextFormat("SKY%d B%d BB%d C%d P%d", nf_stats_get(NF_ST_SKY),
+                           nf_stats_get(NF_ST_BUILDINGS),
                            nf_stats_get(NF_ST_BILLBOARDS), nf_stats_get(NF_ST_CARS),
                            nf_stats_get(NF_ST_PEOPLE)),
                 tr.x + 10.0f * ui, tr.y + 64.0f * ui, 10.0f * ui, HUD_DIM);

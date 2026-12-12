@@ -630,7 +630,7 @@ Billboards *billboards_create(World *w, u64 seed) {
     for (int k = 0; k < b->blimpCount; k++) {
         Blimp *bl = &b->blimps[k];
         bl->x = rng_range(&r, 0.0f, NF_WORLD_W);
-        bl->y = rng_range(&r, 620.0f, 1250.0f);
+        bl->y = rng_range(&r, 4800.0f, 4940.0f);   // visible sky band
         bl->speed = rng_range(&r, 18.0f, 44.0f) * (rng_chance(&r, 0.5f) ? 1 : -1);
         bl->corp = (u8)rng_u32(&r, 0, (u32)NF_CORP_COUNT - 1);
         bl->seed = (u32)rng_next(&r);
@@ -787,10 +787,12 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
                 nf_text_ex(text, (Vector2){ startX, sy + (sh - fs) * 0.5f },
                            fs, txt, fs * 0.06f);
                 EndScissorMode();
-                // scanlines
-                for (f32 ly = sy + 3; ly < sy + sh - 2; ly += 3.0f)
-                    DrawRectangle((int)sx + 1, (int)ly, (int)sw - 1, 1,
-                                  nf_fade(BLACK, 70));
+                // scanlines (only up close — a dozen rects per LED wall)
+                if (z >= 0.6f) {
+                    for (f32 ly = sy + 3; ly < sy + sh - 2; ly += 3.0f)
+                        DrawRectangle((int)sx + 1, (int)ly, (int)sw - 1, 1,
+                                      nf_fade(BLACK, 70));
+                }
             }
             break;
         }

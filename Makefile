@@ -20,7 +20,12 @@ SRC      = $(wildcard src/*.c)
 OBJ      = $(SRC:.c=.o)
 
 CFLAGS  += -std=c11 -Wall -Wextra -O2
-LDFLAGS +=
+
+# Draw-call instrumentation: every raylib draw API call Neonfall makes is
+# routed through glcount.c wrappers that count calls + estimated primitives
+# (printed in the FPS overlay). raylib-internal calls are not affected.
+WRAPFLAGS = -Wl,--wrap=rlSetTexture,--wrap=BeginScissorMode,--wrap=EndScissorMode,--wrap=DrawRectangle,--wrap=DrawRectangleLines,--wrap=DrawRectangleGradientV,--wrap=DrawLine,--wrap=DrawLineEx,--wrap=DrawLineStrip,--wrap=DrawCircle,--wrap=DrawCircleLines,--wrap=DrawEllipse,--wrap=DrawPixel,--wrap=DrawTriangle,--wrap=DrawTextEx,--wrap=DrawTextureRec,--wrap=DrawTexturePro
+LDFLAGS += $(WRAPFLAGS)
 
 # The raylib version Neonfall builds against (bump here; source has a
 # matching compile-time guard).
@@ -118,6 +123,6 @@ repro: tests/repro.c $(TOOL_LIBS) $(RAYLIB_LIB)
 	$(CC) $(CFLAGS) $(RAYLIB_CFLAGS) -Isrc tests/repro.c $(TOOL_LIBS) \
 	    $(RAYLIB_LIBS) -o $@
 
-logotest: tests/logotest.c src/corps.o src/util.o $(RAYLIB_LIB)
+logotest: tests/logotest.c src/corps.o src/util.o src/stats.o src/glcount.o $(RAYLIB_LIB)
 	$(CC) $(CFLAGS) $(RAYLIB_CFLAGS) -Isrc tests/logotest.c \
-	    src/corps.o src/util.o $(RAYLIB_LIBS) -o $@
+	    src/corps.o src/util.o src/stats.o src/glcount.o $(RAYLIB_LIBS) -o $@

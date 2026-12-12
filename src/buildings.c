@@ -54,8 +54,9 @@ static int build_tiers(const Building *b, Tier *out, int maxTiers) {
 // Windows: merged runs per floor row.
 static void draw_windows(const Building *b, const Tier *t, const District *d,
                          f32 time, const Env *env, f32 dl, f32 zoom, const View *v) {
-    if (zoom < 0.55f && !b->isMega) {
-        // far away: a faint emission strip only
+    if (zoom < 0.55f) {
+        // far away: a faint emission strip only (megas too — the full
+        // window grid costs thousands of rects at the lowest zoom)
         DrawRectangle((int)vx(v, t->x), (int)vy(v, t->y + t->h * 0.3f),
                       (int)(t->w * zoom), (int)(t->h * 0.4f * zoom),
                       nf_fade(d->windowTint, (u8)(24.0f * env->windows * dl)));

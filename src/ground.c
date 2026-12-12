@@ -19,7 +19,9 @@ static inline f32 vy(const View *v, f32 y) { return v->origin.y + y * v->zoom; }
 static void draw_stratum(const View *v, f32 y, f32 h, Color col, f32 x0, f32 x1) {
     DrawRectangle((int)vx(v, x0), (int)vy(v, y),
                   (int)((x1 - x0) * v->zoom), (int)(h * v->zoom + 1.0f), col);
-    // rubble: a few 2-3px dots per 60px cell, deterministic
+    // rubble: a few 2-3px dots per 60px cell, deterministic (skipped at the
+    // lowest zooms — sub-pixel dots are invisible and cost hundreds of rects)
+    if (v->zoom < 0.5f) return;
     i32 c0 = (i32)floorf(x0 / 60.0f), c1 = (i32)ceilf(x1 / 60.0f);
     for (i32 c = c0; c <= c1; c++) {
         u32 hsh = nf_hash_u32((u32)c * 2654435761u);

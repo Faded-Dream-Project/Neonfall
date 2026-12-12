@@ -7,6 +7,7 @@
 #include "render.h"
 
 #include "app.h"
+#include "sky.h"
 #include "ground.h"
 #include "stats.h"
 #include "billboards.h"
@@ -16,41 +17,6 @@
 #include "roads.h"
 #include "traffic.h"
 #include "raylib.h"
-
-// ---------------------------------------------------------------------------
-// Sky: gradient from the environment, stars and moon fade with daylight.
-static void draw_sky(const Env *e, const CameraState *cam, int screenW, int screenH) {
-    int half = screenH / 2;
-    DrawRectangleGradientV(0, 0, screenW, half, e->sky[0], e->sky[1]);
-    DrawRectangleGradientV(0, half, screenW, half, e->sky[1], e->sky[2]);
-
-    f32 night = nf_clampf(e->windows, 0.0f, 1.0f);   // 1 at night, ~0 midday
-
-    // stars: deterministic positions, slight parallax
-    if (night > 0.15f) {
-        for (int i = 0; i < 130; i++) {
-            u32 h = nf_hash_u32((u32)i * 2654435761u + 12345u);
-            f32 sx = (f32)((h & 0xffff) % 1920);
-            f32 sy = (f32)((h >> 16) % 520);
-            f32 drift = fmodf(sx - cam->x * 0.018f, 1920.0f);
-            if (drift < 0) drift += 1920.0f;
-            u8 a = (u8)((90 - (u32)(sy * 0.14f)) * night);
-            DrawPixel((int)drift, (int)sy, (Color){ 200, 210, 255, a });
-            if ((h & 7) == 0)
-                DrawPixel((int)drift + 1, (int)sy, (Color){ 160, 170, 220, a });
-        }
-    }
-
-    // moon (hidden by daylight)
-    if (night > 0.25f) {
-        f32 mx = fmodf(1500.0f - cam->x * 0.012f, 2100.0f);
-        if (mx < 0) mx += 2100.0f;
-        Color mc = nf_fade((Color){ 235, 238, 250, 255 }, (u8)(235 * night));
-        Color oc = nf_fade(e->sky[0], (u8)(235 * night));
-        DrawCircle((int)mx, 96, 26, mc);
-        DrawCircle((int)(mx + 11), (int)(96 - 7), 24, oc);
-    }
-}
 
 // ---------------------------------------------------------------------------
 // A parallax silhouette layer (binary-search culled).
@@ -245,7 +211,7 @@ static void render_scene(App *app) {
     // foundations sink into it), then BUILDINGS, then ROADS — the street and
     // the elevated decks always render in front of the facades — then the
     // billboards hang over the roads, cars, people, foreground last.
-    draw_sky(&app->env, &app->cam, app->screenW, app->screenH);
+    sky_draw(&app->env, &app->cam, app->screenW, app->screenH, app->time);
     draw_sil_layer(&app->world.skyline, &app->cam, &app->env, app->screenW, app->screenH, false, app->time);
     draw_sil_layer(&app->world.distant, &app->cam, &app->env, app->screenW, app->screenH, true, app->time);
     draw_sil_layer(&app->world.mid, &app->cam, &app->env, app->screenW, app->screenH, true, app->time);

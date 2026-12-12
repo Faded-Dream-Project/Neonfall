@@ -140,7 +140,7 @@ static const char CRT_FS[] =
     "    col.r = texture(texture0, uv + vec2(shift, 0.0)).r;\n"
     "    col.g = texture(texture0, uv).g;\n"
     "    col.b = texture(texture0, uv - vec2(shift, 0.0)).b;\n"
-    "    col *= 0.92 + 0.08*sin(uv.y * 940.0);\n"
+    "    col *= 0.87 + 0.13*sin(uv.y * 940.0);\n"
     "    vec2 d = uv - 0.5;\n"
     "    col *= 1.0 - dot(d, d) * 0.95;\n"
     "    finalColor = vec4(col, 1.0);\n"
@@ -390,10 +390,10 @@ void env_draw_overlays(const Env *e, int screenW, int screenH, f32 time) {
         for (int i = 0; i < 4; i++) {
             f32 bandY = screenH * (0.52f + i * 0.12f);
             DrawRectangle(0, (int)bandY, screenW, screenH / 9 + 1,
-                          nf_fade(fc, (u8)(46 - i * 8)));
+                          nf_fade(fc, (u8)(58 - i * 9)));
         }
         DrawRectangle(0, 0, screenW, screenH,
-                      nf_fade(e->tint, (u8)(14 * e->fog)));
+                      nf_fade(e->tint, (u8)(20 * e->fog)));
     } else if (e->tint.a > 0) {
         DrawRectangle(0, 0, screenW, screenH, e->tint);
     }
@@ -403,10 +403,9 @@ void env_draw_overlays(const Env *e, int screenW, int screenH, f32 time) {
         bool acid = e->weather == WX_ACID;
         Color rc = acid ? (Color){ 120, 255, 160, 190 } : (Color){ 175, 195, 225, 160 };
         for (int i = 0; i < e->rainN; i++) {
-            DrawLine((int)e->rainP[i].x, (int)e->rainP[i].y,
-                     (int)(e->rainP[i].x + 8.0f), (int)(e->rainP[i].y + 16.0f), rc);
-            DrawLine((int)e->rainP[i].x + 1, (int)e->rainP[i].y,
-                     (int)(e->rainP[i].x + 9.0f), (int)(e->rainP[i].y + 16.0f), rc);
+            DrawLineEx((Vector2){ e->rainP[i].x, e->rainP[i].y },
+                       (Vector2){ e->rainP[i].x + 8.0f, e->rainP[i].y + 16.0f },
+                       2.0f, rc);
         }
         // sizzle sparks where rain hits the street
         if (acid) {
