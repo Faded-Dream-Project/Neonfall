@@ -10,6 +10,7 @@
 // ---------------------------------------------------------------------------
 #include "billboards.h"
 #include "environment.h"
+#include "stats.h"
 
 #include "raylib.h"
 #include <stdio.h>
@@ -171,6 +172,7 @@ void billboards_draw(const Billboards *b, const World *w, const CameraState *cam
         if (sx + sw < -20.0f || sx > screenW + 20.0f ||
             sy + sh < -20.0f || sy > screenH + 20.0f) continue;
 
+        nf_stats_add(NF_ST_BILLBOARDS, 1);
         const Corp *corp = corps_get(bb->corp);
         int di = bb->buildingIdx >= 0 ? w->buildings[bb->buildingIdx].district : 0;
         f32 dl = env->districtLight[di];

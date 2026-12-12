@@ -29,12 +29,26 @@
 #define NF_WORLD_H              6000.0f
 
 // Vertical layout (world y grows downward; ground is near the bottom).
+// The street is a layered cross-section: sidewalk surface at NF_Y_STREET
+// (people's feet), concrete plates, curb, asphalt for the cars, and below
+// everything soil/rock with pipes and tunnels down to the world bottom.
 #define NF_Y_SKYLANE_HOVER      1250.0f   // hover-car sky lane
 #define NF_Y_HIGHWAY_TOP        3250.0f   // upper elevated highway deck
 #define NF_Y_HIGHWAY_MID        4250.0f   // lower elevated highway deck
-#define NF_Y_STREET            (NF_WORLD_H - 560.0f)  // street surface
-#define NF_STREET_THICK          120.0f
-#define NF_Y_BUILD_BASE         (NF_WORLD_H - 560.0f) // building baseline
+#define NF_Y_STREET            (NF_WORLD_H - 560.0f)  // sidewalk surface line
+#define NF_SIDEWALK_H            16.0f   // concrete sidewalk plates
+#define NF_CURB_H                 6.0f   // curb between sidewalk and asphalt
+#define NF_ASPHALT_H            108.0f   // road surface below the curb
+#define NF_ASPHALT_Y            (NF_Y_STREET + NF_SIDEWALK_H + NF_CURB_H)
+#define NF_SOIL_Y               (NF_ASPHALT_Y + NF_ASPHALT_H)  // rock starts
+#define NF_STREET_THICK         (NF_SIDEWALK_H + NF_CURB_H + NF_ASPHALT_H)
+#define NF_Y_BUILD_BASE         (NF_Y_STREET)        // building baseline
+
+// ------------------------------------------------------------------ seed
+// The default launch world is FIXED so every player sees the same city.
+// Chosen by looking at candidate seeds at 1920x1080 (see CONTINUATION.md).
+// `--seed N` overrides, `--random` picks a fresh seed per launch.
+#define NF_DEFAULT_SEED         9001ULL
 
 // ------------------------------------------------------------------ districts
 #define NF_DISTRICT_COUNT       12       // number of districts across the world

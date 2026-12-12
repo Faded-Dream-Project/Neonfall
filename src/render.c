@@ -7,6 +7,8 @@
 #include "render.h"
 
 #include "app.h"
+#include "ground.h"
+#include "stats.h"
 #include "billboards.h"
 #include "buildings.h"
 #include "environment.h"
@@ -73,6 +75,7 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
     for (int i = lo; i < l->count; i++) {
         const SilItem *it = &l->items[i];
         if (it->x > vis.x + vis.w + 100.0f) break;
+        nf_stats_add(NF_ST_SIL, 1);
 
         Color col;
         if (l->parallax < 0.2f)       col = (Color){ 12, 9, 26, 255 };
@@ -202,12 +205,17 @@ static void draw_foreground(const CameraState *cam, int screenW, int screenH, f3
 // The world itself (all layers) — drawn either straight to the backbuffer
 // or into the CRT render target.
 static void render_scene(App *app) {
+    // Draw order guarantees: sky first, ground behind the buildings (their
+    // foundations sink into it), then BUILDINGS, then ROADS — the street and
+    // the elevated decks always render in front of the facades — then the
+    // billboards hang over the roads, cars, people, foreground last.
     draw_sky(&app->env, &app->cam, app->screenW, app->screenH);
     draw_sil_layer(&app->world.skyline, &app->cam, &app->env, app->screenW, app->screenH, false, app->time);
     draw_sil_layer(&app->world.distant, &app->cam, &app->env, app->screenW, app->screenH, true, app->time);
     draw_sil_layer(&app->world.mid, &app->cam, &app->env, app->screenW, app->screenH, true, app->time);
-    roads_draw(&app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
+    ground_draw_back(&app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
     buildings_draw(&app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
+    roads_draw(&app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
     billboards_draw(app->bills, &app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
     traffic_draw(app->traffic, &app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
     people_draw(app->people, &app->world, &app->cam, app->screenW, app->screenH, app->time, 1.0f);

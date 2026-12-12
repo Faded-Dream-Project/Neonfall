@@ -111,14 +111,56 @@ static void gen_sil_layer(SilLayer *l, Rng *r, f32 parallax,
 
 static void gen_parallax(World *w, Rng *r) {
     //                      factor              cellWmin cellWmax  hMin  hMax  mega%  megaH kind
-    gen_sil_layer(&w->skyline,  r, NF_PARALLAX_SKYLINE,  150, 340,  70, 420, 0.045f,  980, 0);
-    gen_sil_layer(&w->distant,  r, NF_PARALLAX_DISTANT,  130, 320, 100, 560, 0.050f, 1250, 1);
-    gen_sil_layer(&w->mid,  r, NF_PARALLAX_MID,      120, 300,  90, 620, 0.060f, 1500, 2);
+    // heights are tuned so the upper screen stays OPEN SKY at the default
+    // framing (street at ~62% of the window): the far layers are the
+    // distant city, not a wall covering the sky
+    gen_sil_layer(&w->skyline,  r, NF_PARALLAX_SKYLINE,  150, 340,  60, 200, 0.045f,  300, 0);
+    gen_sil_layer(&w->distant,  r, NF_PARALLAX_DISTANT,  130, 320,  70, 200, 0.050f,  240, 1);
+    gen_sil_layer(&w->mid,  r, NF_PARALLAX_MID,      120, 300,  60, 160, 0.060f,  190, 2);
+}
+
+// ---------------------------------------------------------------------------
+// Road network FIRST: one ramp per district boundary (alternating top->mid
+// and mid->street), and a ground-level landing pad for every ramp that comes
+// down to the street. The street strip itself spans the full world width.
+// Buildings are generated after this and must keep the pads clear.
+static void gen_roads(World *w) {
+    memset(&w->roads, 0, sizeof(w->roads));
+    for (int di = 1; di < w->districtCount; di++) {
+        Ramp *rp = &w->roads.ramps[w->roads.rampCount++];
+        rp->bx = w->districts[di].x0;
+        if (di % 2 == 0) {
+            rp->yTop = NF_Y_HIGHWAY_TOP;
+            rp->yBot = NF_Y_HIGHWAY_MID;
+            rp->toStreet = false;
+        } else {
+            rp->yTop = NF_Y_HIGHWAY_MID;
+            rp->yBot = NF_Y_STREET - 40.0f;
+            rp->toStreet = true;
+            // the ramp body is at building depth near the ground — reserve
+            // its x-range so no building can sit on the landing
+            Rectangle *pad = &w->roads.pads[w->roads.padCount++];
+            pad->x = rp->bx - 60.0f;
+            pad->y = 0.0f;
+            pad->width = 680.0f;    // bx-60 .. bx+620 (ramp + flare room)
+            pad->height = 1.0f;     // x-range footprint, height unused
+        }
+    }
+}
+
+// does [x0, x1] overlap any street-level landing pad?
+static bool on_road_pad(const World *w, f32 x0, f32 x1) {
+    for (int i = 0; i < w->roads.padCount; i++) {
+        const Rectangle *p = &w->roads.pads[i];
+        if (x0 < p->x + p->width && x1 > p->x) return true;
+    }
+    return false;
 }
 
 // ---------------------------------------------------------------------------
 // Buildings (main layer): walk every district strip, place buildings with
 // gaps; each district forces one megatower; some districts get a plaza gap.
+// Road pads are skipped, so no building footprint touches a road.
 static void gen_buildings(World *w, Rng *r) {
     int cap = 4096;
     w->buildings = malloc(sizeof(Building) * (size_t)cap);
@@ -144,16 +186,31 @@ static void gen_buildings(World *w, Rng *r) {
                 continue;
             }
 
+            f32 wTry = rng_range(r, NF_BLDG_MIN_W, NF_BLDG_MAX_W);
+            bool mega = !megaDone && rng_chance(r, NF_MEGATOWER_CHANCE);
+            if (mega) wTry = rng_range(r, 360.0f, 560.0f);
+
+            // road-first guarantee: never place a building on a street-level
+            // ramp landing pad — skip past the whole pad instead
+            if (on_road_pad(w, x, x + wTry)) {
+                // jump to the end of the overlapping pad and retry
+                f32 skipTo = x;
+                for (int i = 0; i < w->roads.padCount; i++) {
+                    const Rectangle *p = &w->roads.pads[i];
+                    if (x < p->x + p->width && x + wTry > p->x)
+                        skipTo = nf_maxf(skipTo, p->x + p->width + 4.0f);
+                }
+                x = skipTo + rng_range(r, 4.0f, 30.0f);
+                continue;
+            }
+
             Building *b = &w->buildings[w->buildingCount];
             b->x = x;
-            b->w = rng_range(r, NF_BLDG_MIN_W, NF_BLDG_MAX_W);
+            b->w = wTry;
             b->h = rng_range(r, NF_BLDG_MIN_H, NF_BLDG_MAX_H) * (0.7f + d->towerChance * 0.4f);
 
-            bool mega = !megaDone &&
-                        (rng_chance(r, NF_MEGATOWER_CHANCE) || (d->x1 - x < 900.0f));
             if (mega) {
                 b->h = rng_range(r, NF_MEGA_MIN_H, NF_MEGA_MAX_H);
-                b->w = rng_range(r, 360.0f, 560.0f);
                 b->isMega = true;
                 megaDone = true;
             } else {
@@ -186,8 +243,9 @@ void world_generate(World *w, u64 seed) {
     rng_seed(&r, seed);
 
     gen_districts(w, &r);
+    gen_roads(w);          // road network first ...
     gen_parallax(w, &r);
-    gen_buildings(w, &r);
+    gen_buildings(w, &r);  // ... buildings fill the free space
 
     // shuffle corp ownership so corp order does not correlate with strip order
     for (int i = w->districtCount - 1; i > 0; i--) {

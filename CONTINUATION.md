@@ -34,6 +34,22 @@
   remaining item for the user to run** (`./neonfall --seed N` and leave it
   panning; or `--selftest 108000 OUTDIR` headless).
 
+## v2 Phase 1 (foundation fixes) — done
+
+Ground cross-section (sidewalk/curb/asphalt/soil with strata, pipes,
+tunnels, sewer lights), road-first generation (`--selftest-world`, 200
+seeds pass), fixed default seed 9001 (`--seed N`, `--random`), a pause
+menu that actually freezes the simulation, clickable HUD (root cause:
+`h->btnCount` was never reset per frame, so the button array froze after
+two frames — pause buttons were never registered and rects went stale
+after a resize), buttons sized from measured text, UI scaled by window
+height, embedded Orbitron font (SIL OFL 1.1) everywhere, far-layer
+retune so the sky is visible at the default framing, and the
+billboards-after-world-generation init-order fix. Verified by
+`tests/scripts/analyze_ground.py` (ground/roads/people) and
+`tests/scripts/itest_p1.py` (23/23: every HUD and pause-menu button via
+real injected mouse events).
+
 ## Gotchas learned (do not re-trip)
 
 - Every world->screen draw MUST be `origin + world*zoom` (origin alone only
@@ -55,6 +71,22 @@
   screenshot per 100 frames.
 - Window is 1280x720 at X screen (320,180); injected mouse coords are
   window-local — translate (see `tests/scripts/nf-test.sh`).
+- Injected clicks must be HELD (`xdotool mousedown 1; sleep 0.45;
+  xdotool mouseup 1`) — an instantaneous `xdotool click 1` press/release
+  pair is swallowed by the WM-less Xvfb event batching and the app never
+  sees it. `tests/scripts/itest_p1.py` has the working pattern.
+- After several app kills on a WM-less X server the input focus can die
+  ("XGetInputFocus returned 1"); restart Xvfb before interaction tests.
+- Buttons must be re-registered every frame (`btnCount = 0` at the top of
+  hud_draw). A frozen button array was the root cause of "nothing is
+  clickable".
+- raylib apps create auxiliary X windows (GLFW helpers); focus test
+  windows by visible name only (`xdotool search --onlyvisible`).
+- `--selftest N DIR` with `--no-tour` keeps the shot cadence but skips
+  the scripted camera/env tour (used by the interaction tests).
+- The app can dump its own button rects (`--debug-buttons`, "BTN x y w h
+  act" lines) and per-shot state in the SHOT lines (tod/wx/se/pause/elms)
+  — the interaction tests read these as ground truth.
 - raylib's default exit key IS Escape (`WindowShouldClose`) — disabled with
   `SetExitKey(KEY_NULL)` because M7 owns ESC for the pause menu.
 - The Makefile rebuilds objects when any `src/*.h` changes; before that rule

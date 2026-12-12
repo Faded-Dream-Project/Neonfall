@@ -22,3 +22,4 @@ shot_*.png
 third_party/sysroot/
 third_party/debs/
 third_party/tools/
+core*

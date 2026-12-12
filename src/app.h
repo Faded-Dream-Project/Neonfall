@@ -24,8 +24,9 @@
 #endif
 
 typedef struct App {
-    u64 seed;               // world seed (printed at startup)
-    f32 time;               // seconds since start
+    u64 seed;               // world seed (fixed default; --seed/--random)
+    f32 time;               // seconds of simulated time (frozen while paused)
+    f32 uiTime;             // seconds of UI time (always advances)
     f32 dt;                 // last frame delta (clamped)
     int screenW, screenH;
 
@@ -46,6 +47,8 @@ typedef struct App {
     int  selftestShotEvery; // take a screenshot every N frames
     char selftestDir[256];
     bool debugInput;         // --debug-input: log mouse/key/wheel state
+    bool debugButtons;       // --debug-buttons: dump HUD button rects (test rig)
+    bool noTour;             // --no-tour: plain selftest (no scripted env tour)
 } App;
 
 #endif // NF_APP_H

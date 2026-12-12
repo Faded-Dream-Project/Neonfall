@@ -12,6 +12,7 @@
 #include "people.h"
 
 #include "raylib.h"
+#include "stats.h"
 #include <stdlib.h>
 
 typedef struct Person {
@@ -117,16 +118,16 @@ void people_update(People *p, const World *w, const CameraState *cam,
         u32 kind = (hash >> 12) % 100;
         if (kind < 8 && !under_building(w, x)) {
             // plaza: hang around in the open, may wander
-            spawn_person(q, x, NF_Y_STREET - 14.0f, rng_chance(&p->rng, 0.5f), hash, rain);
+            spawn_person(q, x, NF_Y_STREET, rng_chance(&p->rng, 0.5f), hash, rain);
         } else if (kind < 16) {
             // idle under a street lamp (lamps every 300px at +90)
             f32 lamp = floorf((x + 90.0f) / 300.0f) * 300.0f + 90.0f;
-            spawn_person(q, lamp + (f32)(((hash >> 9) & 15) - 8), NF_Y_STREET - 14.0f, true, hash, rain);
+            spawn_person(q, lamp + (f32)(((hash >> 9) & 15) - 8), NF_Y_STREET, true, hash, rain);
         } else if (kind < 22) {
             // walker on the lower-highway maintenance strip
             spawn_person(q, x, NF_Y_HIGHWAY_MID - 12.0f, false, hash, rain);
         } else {
-            spawn_person(q, x, NF_Y_STREET - 14.0f, false, hash, rain);
+            spawn_person(q, x, NF_Y_STREET, false, hash, rain);
         }
         p->activeCount++;
 
@@ -140,7 +141,7 @@ void people_update(People *p, const World *w, const CameraState *cam,
                 }
                 if (!g) break;
                 u32 h2 = (u32)rng_next(&p->rng);
-                spawn_person(g, x + (f32)(j + 1) * 7.0f, NF_Y_STREET - 14.0f,
+                spawn_person(g, x + (f32)(j + 1) * 7.0f, NF_Y_STREET,
                              false, h2, rain);
                 g->dir = q->dir;
                 g->speed = q->speed * 0.96f;
@@ -167,6 +168,7 @@ void people_draw(const People *p, const World *w, const CameraState *cam,
         const Person *q = &p->pool[i];
         if (!q->active) continue;
         if (q->x < vis.x - 20.0f || q->x > vis.x + vis.w + 20.0f) continue;
+        nf_stats_add(NF_ST_PEOPLE, 1);
 
         f32 sx = v.origin.x + q->x * z;
         f32 sy = v.origin.y + q->y * z;             // ground line
@@ -178,6 +180,9 @@ void people_draw(const People *p, const World *w, const CameraState *cam,
         f32 sway = q->idle ? sinf(time * 1.4f + q->phase) * 0.6f : 0.0f;
         Color coat = nf_fade(q->coat, (u8)(255 * light));
         Color skin = q->skin;
+
+        // ground shadow: a soft dark ellipse under the feet
+        DrawEllipse(sx, sy + 1.0f * z, 3.4f * z, 1.2f * z, (Color){ 0, 0, 0, 70 });
 
         // torso
         DrawRectangle((int)(sx - 1.2f * z), (int)(sy - h * 0.78f),

@@ -60,12 +60,33 @@ typedef struct SilLayer {
 } SilLayer;
 
 // ---------------------------------------------------------------------------
+// Road network. Generated FIRST; buildings are placed only in the free space
+// left by it (see world.c). The street strip spans the whole world; elevated
+// decks ride in front of the buildings (roads are drawn after them), but
+// street-level ramp landing pads are ground the buildings must keep clear.
+typedef struct Ramp {
+    f32 bx;                     // anchor x (district boundary)
+    f32 yTop, yBot;             // deck heights it connects
+    bool toStreet;              // true if it lands at street level
+} Ramp;
+
+typedef struct RoadNet {
+    // full-width street strip: (0, NF_Y_STREET, NF_WORLD_W, NF_STREET_THICK)
+    Ramp ramps[NF_DISTRICT_COUNT];      // one per district boundary
+    int rampCount;
+    Rectangle pads[NF_DISTRICT_COUNT];  // street-level landing x-ranges
+    int padCount;
+} RoadNet;
+
+// ---------------------------------------------------------------------------
 // The whole world. All arrays are allocated once at generation and freed in
 // world_free(); nothing is allocated per frame.
 typedef struct World {
     u64 seed;
     District districts[NF_DISTRICT_COUNT];
     int districtCount;
+
+    RoadNet roads;              // generated before the buildings
 
     Building *buildings;        // main street layer, sorted by x
     int buildingCount;

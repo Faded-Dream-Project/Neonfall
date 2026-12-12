@@ -9,6 +9,7 @@
 // ---------------------------------------------------------------------------
 #include "buildings.h"
 #include "environment.h"
+#include "stats.h"
 #include "raylib.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -222,6 +223,7 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
         const Building *b = &w->buildings[i];
         if (b->x > x1) break;
         const District *d = &w->districts[b->district];
+        nf_stats_add(NF_ST_BUILDINGS, 1);
         Tier tiers[3];
         int nTiers = build_tiers(b, tiers, 3);
         if (nTiers == 0) continue;
@@ -234,6 +236,23 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
             DrawRectangle((int)vx(v, tiers[t].x + tiers[t].w - 4.0f),
                           (int)vy(v, tiers[t].y), (int)(4 * zoom + 0.5f),
                           (int)(tiers[t].h * zoom), nf_fade(BLACK, 90));
+        }
+        // foundation: plinth from the base line into the soil. The street
+        // structure draws over the upper part, so only the section below the
+        // asphalt is visible — the building visibly stands on the ground.
+        {
+            f32 fy = NF_Y_BUILD_BASE;
+            f32 fh = 155.0f;   // base .. soil
+            DrawRectangle((int)vx(v, b->x + 3.0f), (int)vy(v, fy),
+                          (int)((b->w - 6.0f) * zoom), (int)(fh * zoom + 1.0f),
+                          (Color){ 30, 27, 33, 255 });
+            DrawRectangle((int)vx(v, b->x + 3.0f), (int)vy(v, fy),
+                          (int)(3.0f * zoom + 0.5f), (int)(fh * zoom + 1.0f),
+                          (Color){ 47, 43, 52, 255 });
+            // footing slab at the bottom of the foundation
+            DrawRectangle((int)vx(v, b->x - 4.0f), (int)vy(v, fy + fh - 16.0f),
+                          (int)((b->w + 8.0f) * zoom), (int)(16.0f * zoom + 1.0f),
+                          (Color){ 38, 34, 41, 255 });
         }
         f32 dl = env->districtLight[b->district];
         for (int t = 0; t < nTiers; t++) {

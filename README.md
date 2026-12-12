@@ -32,9 +32,11 @@ library automatically (first build only). A compile-time guard in
 `RAYLIB_VERSION ?= x.y` in the Makefile.
 
 ```sh
-./neonfall              # random seed, printed to the terminal
-./neonfall --seed N     # deterministic world from seed N
-./neonfall --selftest F D  # dev: run F frames, screenshot every 100 into D
+./neonfall                  # fixed default world (seed 9001, same city every launch)
+./neonfall --seed N         # deterministic world from seed N
+./neonfall --random         # pick a fresh random seed for this launch
+./neonfall --selftest F D   # dev: run F frames, screenshot every 100 into D
+./neonfall --selftest-world N  # dev: verify N seeds (building/road guarantees), then exit
 ./neonfall --help
 ```
 
@@ -58,7 +60,8 @@ library automatically (first build only). A compile-time guard in
 | **F** | FPS counter |
 | **H** | hide / show the HUD (clean screenshot mode) |
 | **F11** | fullscreen |
-| **ESC** | pause / menu overlay (the city keeps running) |
+| **ESC** | pause menu — freezes the whole city (clock, weather, traffic, people, billboards, camera); the HUD keeps animating |
+
 
 All of these are also clickable buttons on the right-side toggle panel.
 
@@ -78,6 +81,15 @@ All of these are also clickable buttons on the right-side toggle panel.
   corporate logos on facades, snow caps in winter.
 - **Roads on 3 levels**: the street plus two elevated highways on pillars
   (lane dashes, guard rails, sodium lamps) with ramps at district boundaries.
+  The road network is generated FIRST and buildings are placed only in the
+  free space (`--selftest-world` verifies this across 200 seeds); roads and
+  highways always render in front of buildings.
+- **Ground**: a continuous cross-section — sidewalk with a visible top
+  edge, curb, asphalt with crosswalks, and below it soil with rock strata,
+  service pipes, tunnels and amber sewer lights down to the bottom of the
+  world. Buildings stand on the ground line with foundations sunk into the
+  rock; pedestrians' feet sit exactly on the sidewalk and cast soft
+  shadows, cars too.
 - **Traffic on 4 levels**: street, both highways and a hover-car sky lane —
   sedans/sports/trucks/buses/hover pods, follow-the-leader spacing, headlight
   cones, taillights that brighten when braking. Only cars near the camera
@@ -93,8 +105,15 @@ All of these are also clickable buttons on the right-side toggle panel.
 - **Environment**: time of day (incl. auto cycle), 7 weather states, 3
   seasons, smooth blends, rain/snow particles, lightning storms, fog/smog
   haze, blackout events, neon glow and CRT toggles.
-- **HUD**: clock, weather readouts, district + corp banner, camera
-  coordinates, news ticker, minimap, toggle panel, boot sequence, pause menu.
+- **HUD**: clock, seed, weather readouts, district + corp banner, news
+  ticker, minimap, toggle panel, pause menu. Everything is drawn in the
+  embedded cyberpunk display font (Orbitron, SIL OFL 1.1, see
+  `licenses/OFL-Orbitron.txt`), every button is sized from its measured
+  text (labels can never clip) and the whole UI scales with the window
+  height. The pause menu freezes the simulation; all its options
+  (resume, quit, time/weather/season/FX toggles) are clickable, as is the
+  whole side panel — verified with real mouse-event injection
+  (`tests/scripts/itest_p1.py`).
 
 ## Configuration
 

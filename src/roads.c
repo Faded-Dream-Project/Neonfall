@@ -103,24 +103,60 @@ void roads_draw(const World *w, const CameraState *cam, int screenW, int screenH
     f32 x0 = vis.x - 60.0f, x1 = vis.x + vis.w + 60.0f;
     f32 z = v->zoom;
 
-    // --- street level -----------------------------------------------------
+    // --- street level: sidewalk / curb / asphalt cross-section -------------
+    // Roads are drawn AFTER the buildings, so the street reads as being in
+    // front of every facade (and their foundations stay visible only below,
+    // in the soil).
+    // sidewalk plates (people walk on top of these; NF_Y_STREET is the
+    // surface line their feet rest on)
     DrawRectangle((int)vx(v, x0), (int)vy(v, NF_Y_STREET),
-                  (int)((x1 - x0) * z), (int)(NF_STREET_THICK * z + 0.5f),
-                  (Color){ 15, 14, 22, 255 });
-    // curbs + sidewalk lines
-    DrawLine((int)vx(v, x0), (int)vy(v, NF_Y_STREET), (int)vx(v, x1),
-             (int)vy(v, NF_Y_STREET), (Color){ 60, 70, 95, 120 });
-    DrawLine((int)vx(v, x0), (int)vy(v, NF_Y_STREET + NF_STREET_THICK),
-             (int)vx(v, x1), (int)vy(v, NF_Y_STREET + NF_STREET_THICK),
-             (Color){ 60, 70, 95, 90 });
+                  (int)((x1 - x0) * z), (int)(NF_SIDEWALK_H * z + 1.0f),
+                  (Color){ 58, 62, 74, 255 });
+    // visible top edge of the sidewalk
+    DrawRectangle((int)vx(v, x0), (int)vy(v, NF_Y_STREET),
+                  (int)((x1 - x0) * z), (int)(2.0f * z + 1.0f),
+                  (Color){ 96, 102, 118, 255 });
+    // plate joints every 140px
+    i32 swj0 = (i32)floorf(x0 / 140.0f) - 1, swj1 = (i32)ceilf(x1 / 140.0f) + 1;
+    for (i32 j = swj0; j <= swj1; j++) {
+        DrawRectangle((int)vx(v, j * 140.0f), (int)vy(v, NF_Y_STREET + 3.0f),
+                      (int)(1.5f * z + 0.5f), (int)((NF_SIDEWALK_H - 5.0f) * z + 1.0f),
+                      (Color){ 44, 48, 58, 255 });
+    }
+    // curb
+    DrawRectangle((int)vx(v, x0), (int)vy(v, NF_Y_STREET + NF_SIDEWALK_H),
+                  (int)((x1 - x0) * z), (int)(NF_CURB_H * z + 1.0f),
+                  (Color){ 74, 79, 93, 255 });
+    DrawRectangle((int)vx(v, x0), (int)vy(v, NF_Y_STREET + NF_SIDEWALK_H),
+                  (int)((x1 - x0) * z), (int)(1.5f * z + 0.5f),
+                  (Color){ 104, 110, 126, 255 });
+    // asphalt
+    DrawRectangle((int)vx(v, x0), (int)vy(v, NF_ASPHALT_Y),
+                  (int)((x1 - x0) * z), (int)(NF_ASPHALT_H * z + 1.0f),
+                  (Color){ 21, 20, 28, 255 });
+    DrawRectangle((int)vx(v, x0), (int)vy(v, NF_ASPHALT_Y),
+                  (int)((x1 - x0) * z), (int)(1.0f * z + 0.5f),
+                  (Color){ 36, 35, 46, 255 });
+
     // center dashes
     i32 d0 = (i32)floorf(x0 / 90.0f) - 1;
     i32 d1 = (i32)ceilf(x1 / 90.0f) + 1;
     for (i32 d = d0; d <= d1; d++) {
         if ((d & 1) == 0) continue;
-        DrawRectangle((int)vx(v, d * 90.0f), (int)vy(v, NF_Y_STREET + NF_STREET_THICK * 0.5f),
+        DrawRectangle((int)vx(v, d * 90.0f),
+                      (int)vy(v, NF_ASPHALT_Y + NF_ASPHALT_H * 0.48f),
                       (int)(34 * z + 0.5f), (int)(2 * z + 0.5f),
                       (Color){ 240, 210, 80, 110 });
+    }
+    // crosswalk stripes every 1500px
+    i32 zw0 = (i32)floorf(x0 / 1500.0f) - 1, zw1 = (i32)ceilf(x1 / 1500.0f) + 1;
+    for (i32 q = zw0; q <= zw1; q++) {
+        f32 cx = q * 1500.0f + 300.0f;
+        if (cx < x0 - 60.0f || cx > x1 + 60.0f) continue;
+        for (int s = 0; s < 5; s++)
+            DrawRectangle((int)vx(v, cx + s * 14.0f), (int)vy(v, NF_ASPHALT_Y + 6.0f),
+                          (int)(7 * z + 0.5f), (int)(NF_ASPHALT_H * 0.78f * z + 0.5f),
+                          (Color){ 200, 205, 215, 60 });
     }
     // street lamps on the sidewalk (dimmed by the district blackout)
     i32 l0 = (i32)floorf(x0 / 300.0f) - 1;

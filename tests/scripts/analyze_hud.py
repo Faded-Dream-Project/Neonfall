@@ -51,11 +51,13 @@ for f in files:
     if magenta > 40:
         pause_seen = True
 
-    # clock box text: bright cyan (90,240,255), never weather-dimmed
-    hudbox = gray[10:70, 10:200].max()
-    if hudbox > 150:
+    # clock glyphs are bright CYAN (90,240,255); the world behind (warm
+    # windows) never matches, so count cyan pixels instead of brightness
+    box = a[10:70, 10:200]
+    cyan = ((box[:, :, 2] > 150) & (box[:, :, 1] > 140) & (box[:, :, 0] < 120)).sum()
+    if cyan > 40:
         hud_on = True
-    if n > 100 and hudbox < 120:
+    if n > 100 and cyan < 10:
         hud_off = True
 
 check("pause menu appears (magenta title)", pause_seen)

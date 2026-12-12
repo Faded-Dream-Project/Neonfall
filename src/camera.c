@@ -35,7 +35,9 @@ static void edge_scroll_target(f32 *tx, f32 *ty) {
 
 void cam_init(CameraState *c) {
     c->x = NF_WORLD_W * 0.5f;
-    c->y = NF_Y_STREET - 340.0f;
+    // frame the street at ~62% of the screen: towers above, the whole
+    // ground cross-section (street + soil) visible below
+    c->y = NF_Y_STREET - 110.0f;
     c->zoom = NF_ZOOM_DEFAULT;
     c->targetZoom = NF_ZOOM_DEFAULT;
     c->anchoring = false;

@@ -8,6 +8,7 @@
 // ---------------------------------------------------------------------------
 #include "traffic.h"
 #include "environment.h"
+#include "stats.h"
 
 #include "raylib.h"
 #include <stdlib.h>
@@ -37,7 +38,7 @@ typedef struct LevelDef {
 } LevelDef;
 
 static const LevelDef LEVELS[4] = {
-    { NF_Y_STREET + 38.0f,   26.0f, 4,  120.0f, 260.0f },  // street
+    { NF_ASPHALT_Y + 4.0f,   25.0f, 4,  120.0f, 260.0f },  // street
     { NF_Y_HIGHWAY_MID + 8.0f, 14.0f, 4, 240.0f, 520.0f }, // highway mid
     { NF_Y_HIGHWAY_TOP + 7.0f, 13.0f, 4, 300.0f, 640.0f }, // highway top
     { NF_Y_SKYLANE_HOVER + 40.0f, 34.0f, 3, 180.0f, 420.0f }, // hover
@@ -155,8 +156,16 @@ void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
         f32 sw = car_len(c) * z;
         f32 sh = CARTYPE[c->type].hgt * z;
         if (sx > screenW || sx + sw < 0.0f || sy > screenH || sy + sh < 0.0f) continue;
+        nf_stats_add(NF_ST_CARS, 1);
         int dir = lane_dir(l, c->lane);
 
+        // contact shadow on the road surface (street + decks)
+        if (c->level != 3) {
+            f32 shY = sy + sh + (c->level == 0 ? 2.0f : 1.0f) * z;
+            DrawRectangle((int)(sx + sw * 0.04f), (int)shY,
+                          (int)(sw * 0.92f), (int)(2.0f * z + 1.0f),
+                          (Color){ 0, 0, 0, 80 });
+        }
         // body + cabin
         DrawRectangle((int)sx, (int)sy, (int)sw + 1, (int)sh + 1, c->body);
         DrawRectangle((int)(sx + sw * 0.28f), (int)(sy - 2.0f * z),
