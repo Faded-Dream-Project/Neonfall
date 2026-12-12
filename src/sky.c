@@ -155,6 +155,15 @@ void sky_params_default(SkyParams *out, u64 seed) {
     out->searchCol = (Color){ 140, 220, 255, 255 };
     out->starCount = 240;
     out->skyLaneCol = (Color){ 150, 220, 255, 255 };
+    out->auroraRibbons = 3;
+    out->auroraFullSky = false;
+    out->cloudCount = 4;
+    out->cloudCol = (Color){ 60, 44, 92, 255 };
+    out->lightShafts = false;
+    out->shootingStars = 2;
+    out->ships = 2;
+    out->shipCol = (Color){ 30, 34, 52, 255 };
+    out->glowScale = 1.0f;
 }
 
 void sky_shutdown(void) {
@@ -195,6 +204,15 @@ static void draw_celestial(const SkyParams *p, const CameraState *cam,
 
     if (p->hasPlanet) {
         f32 r = p->planetR * nf_clampf((f32)screenH / 1080.0f, 0.7f, 1.4f);
+        // v4 glow halo: layered soft discs behind the body
+        if (env->glowOn && p->glowScale > 0.0f) {
+            for (int g = 3; g >= 1; g--) {
+                f32 gr = r * (1.15f + 0.35f * g) * p->glowScale;
+                DrawCircle((int)sx, (int)sy, (int)gr,
+                           nf_fade(p->planetCol,
+                                   (u8)((26 * night) / (g * g))));
+            }
+        }
         // rings behind the planet (upper arc)
         Vector2 back[26], front[26];
         for (int i = 0; i <= 24; i++) {
@@ -230,9 +248,13 @@ static void draw_celestial(const SkyParams *p, const CameraState *cam,
         // detailed moon: disc, maria craters, crescent shadow, rim glow
         f32 r = p->planetR * nf_clampf((f32)screenH / 1080.0f, 0.7f, 1.4f);
         Color body = nf_fade(p->planetCol, (u8)(242 * night));
-        if (env->glowOn)
-            DrawCircle((int)sx, (int)sy, (int)(r * 1.7f),
-                       nf_fade(p->planetCol, (u8)(16 * night)));
+        if (env->glowOn && p->glowScale > 0.0f) {
+            for (int g = 3; g >= 1; g--)
+                DrawCircle((int)sx, (int)sy,
+                           (int)(r * (1.7f + 0.5f * g) * p->glowScale),
+                           nf_fade(p->planetCol,
+                                   (u8)((18 * night) / (g * g))));
+        }
         DrawCircle((int)sx, (int)sy, (int)r, body);
         Color deep = nf_fade(p->planetDeep, (u8)(215 * night));
         u32 seed = (u32)(p->seed & 0xffffu);
@@ -270,45 +292,154 @@ static void draw_satellites(int screenW, int screenH, f32 night, f32 time) {
     nf_stats_add(NF_ST_SKY, 8);
 }
 
-static void draw_comet(int screenW, int screenH, f32 night, f32 time) {
+static void draw_shooting_stars(const SkyParams *p, int screenW, int screenH,
+                                f32 night, f32 time) {
     if (night < 0.3f) return;
-    f32 period = 34.0f;
-    f32 phase = fmodf(time, period);
-    if (phase > 3.6f) return;
-    f32 t = phase / 3.6f;
-    f32 x = (f32)screenW * 0.78f - t * (f32)screenW * 0.98f;
-    f32 y = (f32)screenH * 0.06f + t * (f32)screenH * 0.30f;
-    for (int i = 0; i < 5; i++) {
-        f32 k = (f32)i / 5.0f;
-        Color c = nf_fade((Color){ 210, 225, 255, 255 },
-                          (u8)((200 - i * 38) * night * (0.4f + 0.6f * t)));
-        DrawLine((int)(x + k * 26.0f), (int)(y - k * 8.0f),
-                 (int)(x + (k + 0.2f) * 26.0f), (int)(y - (k + 0.2f) * 8.0f), c);
+    // each streak has its own hash-timed window; several can share the sky
+    for (int k = 0; k < p->shootingStars; k++) {
+        u32 h = nf_hash_u32((u32)k * 2654435761u + 911u);
+        f32 period = 19.0f + (h & 15);
+        f32 phase = fmodf(time + (h >> 8 & 63) * 0.7f, period);
+        if (phase > 2.4f) continue;
+        f32 t = phase / 2.4f;
+        f32 x = (f32)(h % 1000) / 1000.0f * (f32)screenW
+                - t * ((f32)screenW * 0.42f);
+        f32 y = (f32)(h >> 4 & 255) / 255.0f * (f32)screenH * 0.38f
+                + t * (f32)screenH * 0.16f;
+        for (int i = 0; i < 6; i++) {
+            f32 fr = (f32)i / 6.0f;
+            Color c = nf_fade((Color){ 215, 230, 255, 255 },
+                              (u8)((210 - i * 32) * night * (0.3f + 0.7f * t)));
+            DrawLine((int)(x + fr * 34.0f), (int)(y - fr * 12.0f),
+                     (int)(x + (fr + 0.2f) * 34.0f),
+                     (int)(y - (fr + 0.2f) * 12.0f), c);
+        }
+        nf_stats_add(NF_ST_SKY, 6);
     }
-    nf_stats_add(NF_ST_SKY, 6);
+}
+
+// god rays from the celestial body toward the city
+static void draw_light_shafts(const SkyParams *p, const CameraState *cam,
+                              int screenW, int screenH, f32 night, f32 time) {
+    if (!p->lightShafts || night < 0.25f) return;
+    f32 span = (f32)screenW * 1.6f;
+    f32 sx = (f32)screenW * p->planetU - fmodf(cam->x * 0.004f * cam->zoom, span);
+    if (sx < -200.0f) sx += span;
+    if (sx > (f32)screenW + 200.0f) sx -= span;
+    f32 sy = (f32)screenH * p->planetV;
+    f32 r = p->planetR * nf_clampf((f32)screenH / 1080.0f, 0.7f, 1.4f);
+    f32 breathe = 0.75f + 0.25f * sinf(time * 0.3f);
+    for (int k = 0; k < 5; k++) {
+        f32 a = -1.15f + k * 0.5f + 0.12f * sinf(time * 0.2f + k * 1.7f);
+        f32 len = (f32)screenH * (0.9f + 0.3f * breathe);
+        // a thin triangle fanning down from the body
+        Vector2 tip0 = { sx + cosf(a) * len * 0.8f,
+                         sy + sinf(a) * len };
+        Vector2 tip1 = { sx + cosf(a + 0.06f) * len * 0.8f,
+                         sy + sinf(a + 0.06f) * len };
+        DrawTriangle((Vector2){ sx, sy + r * 0.2f }, tip1, tip0,
+                     nf_fade(p->planetCol, (u8)(11 * night * breathe)));
+    }
+    nf_stats_add(NF_ST_SKY, 5);
+}
+
+// drifting cloud banks with lit edges (the edge takes the sky's light)
+static void draw_clouds(const SkyParams *p, int screenW, int screenH,
+                        f32 night, f32 time) {
+    if (p->cloudCount <= 0 || night < 0.1f) return;
+    for (int k = 0; k < p->cloudCount; k++) {
+        u32 h = nf_hash_u32((u32)k * 40503u + (u32)(s_params.seed & 0xffff));
+        f32 span = (f32)screenW + 900.0f;
+        f32 speed = 8.0f + (h & 15);
+        f32 x = fmodf((h % 2000) + time * speed, span) - 450.0f;
+        f32 y = (f32)screenH * (0.05f + ((h >> 8) % 30) / 100.0f);
+        f32 w = 240.0f + (h >> 12 & 255);
+        f32 hgt = 34.0f + (h >> 6 & 31);
+        Color body = nf_fade(p->cloudCol, (u8)(95 * night));
+        Color edge = nf_lerp_color(p->cloudCol, p->planetCol, 0.45f);
+        // stacked ellipses = a bank; the top edge catches the light
+        for (int e = 0; e < 4; e++) {
+            f32 ex = x + (e - 1.5f) * w * 0.22f;
+            f32 ey = y + (e == 1 || e == 2 ? -hgt * 0.25f : 0.0f);
+            DrawEllipse((int)ex, (int)ey, (int)(w * 0.24f), (int)(hgt * 0.5f),
+                        body);
+        }
+        DrawEllipse((int)(x - w * 0.12f), (int)(y - hgt * 0.30f),
+                    (int)(w * 0.16f), (int)(hgt * 0.26f),
+                    nf_fade(edge, (u8)(120 * night)));
+        DrawEllipse((int)(x + w * 0.14f), (int)(y - hgt * 0.26f),
+                    (int)(w * 0.13f), (int)(hgt * 0.22f),
+                    nf_fade(edge, (u8)(105 * night)));
+        nf_stats_add(NF_ST_SKY, 6);
+    }
+}
+
+// distant ships drifting on the far horizon
+static void draw_ships(const SkyParams *p, int screenW, int screenH,
+                       f32 night, f32 time) {
+    if (p->ships <= 0 || night < 0.2f) return;
+    for (int k = 0; k < p->ships; k++) {
+        u32 h = nf_hash_u32((u32)k * 2246822519u + (u32)(s_params.seed >> 18));
+        f32 span = (f32)screenW + 700.0f;
+        f32 speed = 3.0f + (h & 7);
+        f32 dir = (h & 8) ? 1.0f : -1.0f;
+        f32 x = dir > 0.0f
+            ? fmodf((h % 3000) + time * speed, span) - 350.0f
+            : (f32)screenW + 350.0f - fmodf((h % 3000) + time * speed, span);
+        f32 y = (f32)screenH * (0.16f + ((h >> 6) & 15) / 100.0f);
+        f32 len = 44.0f + (h >> 10 & 31);
+        Color col = nf_fade(p->shipCol, (u8)(150 * night));
+        // hull + superstructure + a few lit windows
+        DrawRectangle((int)x - (int)(len * 0.5f), (int)y, (int)len, 4, col);
+        DrawRectangle((int)x - (int)(len * 0.10f), (int)y - 5, (int)(len * 0.2f),
+                      5, col);
+        DrawRectangle((int)x + (int)(len * 0.30f), (int)y - 3,
+                      (int)(len * 0.12f), 3, col);
+        if (((h >> 3) & 7) < 5) {
+            Color win = nf_fade((Color){ 255, 220, 150, 255 },
+                               (u8)(170 * night));
+            for (int wi = 0; wi < 4; wi++)
+                DrawPixel((int)(x - len * 0.34f + wi * len * 0.2f),
+                          (int)y + 2, win);
+        }
+        // engine glow at the stern
+        DrawCircle((int)(x - dir * (len * 0.5f + 2)), (int)y + 2, 2,
+                   nf_fade((Color){ 120, 190, 255, 255 },
+                           (u8)(160 * night)));
+        nf_stats_add(NF_ST_SKY, 6);
+    }
 }
 
 static void draw_aurora(const SkyParams *p, int screenW, int screenH,
                         f32 night, f32 time) {
-    if (night < 0.35f) return;
-    for (int ribbon = 0; ribbon < 3; ribbon++) {
-        f32 baseY = (f32)screenH * (0.10f + ribbon * 0.075f);
-        f32 phase = time * (0.22f + ribbon * 0.08f);
-        f32 alpha = 60.0f * night * (0.5f + 0.5f * sinf(time * 0.4f + ribbon * 2.1f));
+    if (night < 0.35f || p->auroraRibbons <= 0) return;
+    for (int ribbon = 0; ribbon < p->auroraRibbons; ribbon++) {
+        f32 frac = (f32)ribbon / (f32)p->auroraRibbons;
+        f32 baseY = (f32)screenH *
+                   (p->auroraFullSky ? 0.04f + frac * 0.52f
+                                     : 0.10f + frac * 0.22f);
+        f32 phase = time * (0.22f + frac * 0.08f);
+        f32 alpha = (p->auroraFullSky ? 96.0f : 60.0f) * night *
+                    (0.5f + 0.5f * sinf(time * 0.4f + ribbon * 2.1f));
         if (alpha < 6.0f) continue;
-        for (int s = 0; s < 16; s++) {
-            f32 x0 = (s / 16.0f) * (f32)screenW;
-            f32 w = (f32)screenW / 16.0f + 2.0f;
-            f32 sway = sinf(phase + s * 0.55f + ribbon) * 14.0f;
+        // ribbon color drifts along its length (aurorae are never flat)
+        for (int s = 0; s < 18; s++) {
+            f32 x0 = (s / 18.0f) * (f32)screenW;
+            f32 w = (f32)screenW / 18.0f + 2.0f;
+            f32 sway = sinf(phase + s * 0.55f + ribbon) *
+                       (p->auroraFullSky ? 22.0f : 14.0f);
             f32 h = (58.0f + 26.0f * sinf(phase * 1.3f + s * 0.8f)) *
+                    (p->auroraFullSky ? 1.35f : 1.0f) *
                     nf_clampf(night, 0.0f, 1.0f);
             Color top = nf_fade(p->auroraCol, 0);
             Color bot = nf_fade(p->auroraCol, (u8)alpha);
+            if ((s + ribbon) % 5 == 2)
+                bot = nf_lerp_color(bot, nf_fade(WHITE, (u8)alpha), 0.30f);
             DrawRectangleGradientV((int)x0, (int)(baseY + sway), (int)w, (int)h,
                                   bot, top);
         }
     }
-    nf_stats_add(NF_ST_SKY, 48);
+    nf_stats_add(NF_ST_SKY, p->auroraRibbons * 18);
 }
 
 // rotating searchlight beams from behind the skyline
@@ -496,8 +627,11 @@ void sky_draw(const Env *env, const CameraState *cam,
 
     // 4. live elements
     draw_celestial(&s_params, cam, screenW, screenH, night, time, env);
+    draw_light_shafts(&s_params, cam, screenW, screenH, night, time);
     draw_satellites(screenW, screenH, night, time);
-    draw_comet(screenW, screenH, night, time);
+    draw_shooting_stars(&s_params, screenW, screenH, night, time);
+    draw_ships(&s_params, screenW, screenH, night, time);
+    draw_clouds(&s_params, screenW, screenH, night, time);
     draw_aurora(&s_params, screenW, screenH, night, time);
     draw_megastructures(&s_params, cam, screenW, screenH, time);
     // city-owned sky lights (searchlights, sky-lane traffic) fade out during

@@ -111,6 +111,11 @@ static void init_tables(void) {
     WEATHERS[WX_STORM].fog = 0.26f; WEATHERS[WX_STORM].lightning = 1.0f;
     WEATHERS[WX_STORM].tint = (Color){ 92, 102, 132, 46 };
 
+    WEATHERS[WX_SNOW].name = "SNOW";
+    WEATHERS[WX_SNOW].rain = 0.0f; WEATHERS[WX_SNOW].snow = 1.0f;
+    WEATHERS[WX_SNOW].fog = 0.25f; WEATHERS[WX_SNOW].lightning = 0.0f;
+    WEATHERS[WX_SNOW].tint = (Color){ 190, 205, 230, 40 };
+
     // name, tint, winter
     SEASONS[SE_SUMMER].name = "SUMMER";
     SEASONS[SE_SUMMER].tint = (Color){ 255, 255, 255, 0 };

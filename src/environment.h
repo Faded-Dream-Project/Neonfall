@@ -10,7 +10,7 @@
 #include "world.h"
 
 typedef enum { TOD_DAWN = 0, TOD_MIDDAY, TOD_DUSK, TOD_NIGHT, TOD_COUNT, TOD_AUTO } TodId;
-typedef enum { WX_CLEAR = 0, WX_RAIN, WX_HEAVYRAIN, WX_ACID, WX_FOG, WX_SMOG, WX_STORM, WX_COUNT } WeatherId;
+typedef enum { WX_CLEAR = 0, WX_RAIN, WX_HEAVYRAIN, WX_ACID, WX_FOG, WX_SMOG, WX_STORM, WX_SNOW, WX_COUNT } WeatherId;
 typedef enum { SE_SUMMER = 0, SE_AUTUMN, SE_WINTER, SE_COUNT } SeasonId;
 
 // one full set of environment parameters (used for blend snapshots)

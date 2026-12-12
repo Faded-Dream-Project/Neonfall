@@ -73,6 +73,7 @@ static void apply_action(Hud *h, App *app, int act) {
     case HUD_ACT_WX_FOG:      env_set_weather(e, WX_FOG); break;
     case HUD_ACT_WX_SMOG:     env_set_weather(e, WX_SMOG); break;
     case HUD_ACT_WX_STORM:    env_set_weather(e, WX_STORM); break;
+    case HUD_ACT_WX_SNOW:     env_set_weather(e, WX_SNOW); break;
     case HUD_ACT_SE_SUMMER: env_set_season(e, SE_SUMMER); break;
     case HUD_ACT_SE_AUTUMN: env_set_season(e, SE_AUTUMN); break;
     case HUD_ACT_SE_WINTER:  env_set_season(e, SE_WINTER); break;
@@ -392,15 +393,15 @@ void hud_draw(Hud *h, App *app) {
         }
         nf_text("WEATHER", pr.x + 18.0f * ui, ty, 11.0f * ui, HUD_DIM);
         {
-            const char *ls[7] = { "CLEAR", "RAIN", "HEAVY", "ACID", "FOG", "SMOG", "STORM" };
-            int as[7];
-            bool ac[7];
-            for (int k = 0; k < 7; k++) {
+            const char *ls[8] = { "CLEAR", "RAIN", "HEAVY", "ACID", "FOG", "SMOG", "STORM", "SNOW" };
+            int as[8];
+            bool ac[8];
+            for (int k = 0; k < 8; k++) {
                 as[k] = HUD_ACT_WX_CLEAR + k;
                 ac[k] = (int)app->env.weather == k;
             }
             ty = draw_button_row(h, pr.x + 18.0f * ui, ty + 16.0f * ui,
-                                 pr.width - 36.0f * ui, ls, as, ac, 7, ui);
+                                 pr.width - 36.0f * ui, ls, as, ac, 8, ui);
         }
         nf_text("SEASON", pr.x + 18.0f * ui, ty, 11.0f * ui, HUD_DIM);
         {

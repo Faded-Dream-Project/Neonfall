@@ -53,6 +53,7 @@ typedef struct App {
     int  sceneryStart;       // --scenery N: initial scenery index
     f32  camX, camY, camZ;   // --cam X Y Z: pinned camera for screenshots
     int winW, winH;          // --window W H override (0 = default)
+    char shotsDir[256];      // --selftest-shots DIR: owner-review set, then exit
 } App;
 
 #endif // NF_APP_H

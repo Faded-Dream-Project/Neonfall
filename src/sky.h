@@ -35,6 +35,17 @@ typedef struct SkyParams {
     Color searchCol;
     int starCount;
     Color skyLaneCol;        // glowing sky-lane traffic
+
+    // --- v4 Phase C: showpiece sky layers ---
+    int auroraRibbons;       // 0..8 (CRYO: 8, whole-sky coverage)
+    bool auroraFullSky;      // ribbons reach down to the skyline
+    int cloudCount;          // drifting lit-edge cloud banks (0..8)
+    Color cloudCol;          // cloud body; the edge is lit by the sky
+    bool lightShafts;        // god rays from the celestial body
+    int shootingStars;       // streaks per ~30s window
+    int ships;               // distant silhouettes drifting (0..6)
+    Color shipCol;
+    f32 glowScale;           // celestial glow halo multiplier
 } SkyParams;
 
 // The default (NEON MEGACITY) look, seeded.

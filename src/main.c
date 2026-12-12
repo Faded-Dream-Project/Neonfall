@@ -768,9 +768,107 @@ static int selftest_diff(App *app) {
     return fails == 0 ? 0 : 1;
 }
 
+// ---------------------------------------------------------------------------
+// --selftest-shots OUTDIR: the deterministic owner-review screenshot set.
+// 25 PNGs at 1920x1080, one run: per scenery — 3 clear-night views at zoom
+// 1.0 (open street, tower cluster, skyline overview), one heavy-weather
+// frame (rain/storm/snow per scenery) and one zoom-0.35 overview. Weather
+// blends settle over ~2.2s of frames before the shot, so rain/snow/embers
+// are fully visible (the v3 mistake was shooting mid-blend).
+static void shot_settle(App *app, int frames) {
+    for (int f = 0; f < frames; f++) {
+        app->dt = 1.0f / 60.0f;
+        app->time += app->dt;
+        app->screenW = 1920;
+        app->screenH = 1080;
+        env_update(&app->env, &app->world, &app->cam, 1920, 1080, app->dt, app->time);
+        traffic_update(app->traffic, &app->world, &app->cam, 1920, 1080, app->dt);
+        people_update(app->people, &app->world, &app->cam, 1920, 1080,
+                      app->dt, app->env.rain, app->env.winter);
+        billboards_update(app->bills, &app->cam, 1920, 1080, app->dt);
+        nf_stats_reset();
+        BeginDrawing();
+        ClearBackground(BLACK);
+        render_world(app);
+        EndDrawing();
+    }
+}
+
+static int selftest_shots(App *app, const char *outdir) {
+    mkdir(outdir, 0755);
+    char abs[512];          // name[] below is sized so %s/%s_%d.png cannot
+    if (realpath(outdir, abs) == NULL) {   // truncate (zero-warning build)
+        snprintf(abs, sizeof(abs), "%s", outdir);
+    }
+    // heavy weather per scenery: rain / storm / rain+embers / snow / storm
+    static const WeatherId HEAVY[5] = {
+        WX_HEAVYRAIN, WX_STORM, WX_HEAVYRAIN, WX_SNOW, WX_STORM
+    };
+    int taken = 0, failed = 0;
+    for (int sc = 0; sc < NF_SCENERY_COUNT; sc++) {
+        app_switch_scenery(app, sc);
+        // district centers are identical across sceneries (same seed), so
+        // every scenery is shot from comparable positions
+        f32 xs[5] = {
+            (app->world.districts[2].x0 + app->world.districts[2].x1) * 0.5f,
+            (app->world.districts[6].x0 + app->world.districts[6].x1) * 0.5f,
+            (app->world.districts[10].x0 + app->world.districts[10].x1) * 0.5f,
+            (app->world.districts[2].x0 + app->world.districts[2].x1) * 0.5f,
+            (app->world.districts[4].x0 + app->world.districts[4].x1) * 0.5f,
+        };
+        static const f32 YS[5] = { 110.0f, 700.0f, 1500.0f, 110.0f, 900.0f };
+        static const f32 ZS[5] = { 1.0f, 1.0f, 1.0f, 1.0f, 0.35f };
+        static const char *LABEL[5] = {
+            "street", "cluster", "overview", "heavy", "zoom35"
+        };
+        for (int k = 0; k < 5; k++) {
+            env_set_tod(&app->env, TOD_NIGHT);
+            env_set_weather(&app->env, k == 3 ? HEAVY[sc] : WX_CLEAR);
+            env_set_season(&app->env, SE_SUMMER);
+            env_update(&app->env, &app->world, &app->cam, 1920, 1080,
+                       10.0f, 0.0f);   // snap the base state
+            CameraState cam = { 0 };
+            cam.x = xs[k];
+            cam.y = NF_Y_STREET - YS[k];
+            cam.zoom = cam.targetZoom = ZS[k];
+            app->cam = cam;
+            app->time = 3.0f + (f32)(k * 7);   // deterministic animation phase
+            shot_settle(app, 140);
+            // llvmpipe readback needs a settle beat before the screenshot
+            WaitTime(0.12);
+            char name[600];
+            snprintf(name, sizeof(name), "%.480s/%s_%d.png", abs,
+                     scenery_active()->id, k + 1);
+            TakeScreenshot(name);
+            taken++;
+            // verify the file exists and is not empty
+            FILE *f = fopen(name, "rb");
+            if (!f) {
+                printf("FAIL shot: %s could not be written\n", name);
+                failed++;
+            } else {
+                fseek(f, 0, SEEK_END);
+                long sz = ftell(f);
+                fclose(f);
+                if (sz < 20000) {
+                    printf("FAIL shot: %s only %ld bytes (suspiciously small)\n",
+                           name, sz);
+                    failed++;
+                }
+            }
+            printf("SHOTW %s (%s, %s, zoom %.2f)\n", name, scenery_active()->id,
+                   LABEL[k], ZS[k]);
+        }
+    }
+    printf("selftest-shots: %s — %d screenshots written to %s\n",
+           failed == 0 ? "PASS" : "FAILED", taken, abs);
+    return failed == 0 ? 0 : 1;
+}
+
 static void parse_args(App *app, int argc, char **argv, bool *randomSeed,
                        int *worldSeeds, bool *worldOnly, bool *layoutOnly,
                        bool *adsOnly, bool *diffOnly) {
+    (void)app;   // --selftest-shots writes into app->shotsDir
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
             app->seed = strtoull(argv[++i], NULL, 10);
@@ -791,6 +889,8 @@ static void parse_args(App *app, int argc, char **argv, bool *randomSeed,
             *adsOnly = true;
         } else if (strcmp(argv[i], "--selftest-diff") == 0) {
             *diffOnly = true;
+        } else if (strcmp(argv[i], "--selftest-shots") == 0 && i + 1 < argc) {
+            snprintf(app->shotsDir, sizeof(app->shotsDir), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--selftest-budget") == 0) {
             app->budgetTest = true;
         } else if (strcmp(argv[i], "--scenery") == 0 && i + 1 < argc) {
@@ -880,6 +980,18 @@ int main(int argc, char **argv) {
             snprintf(app.selftestDir, sizeof(app.selftestDir), "%.250s", abs);
     }
 
+    if (app.shotsDir[0]) {
+        int rc = selftest_shots(&app, app.shotsDir);
+        env_shutdown(&app.env);
+        sky_shutdown();
+        traffic_destroy(app.traffic);
+        people_destroy(app.people);
+        billboards_destroy(app.bills);
+        nf_font_shutdown();
+        CloseWindow();
+        world_free(&app.world);
+        return rc;
+    }
     if (diffOnly) {
         int rc = selftest_diff(&app);
         env_shutdown(&app.env);

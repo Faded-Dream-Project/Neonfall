@@ -18,6 +18,9 @@
 | v2 P1 foundations | done: ground cross-section, road-first + selftest-world, fixed seed, real pause, clickable HUD, embedded font |
 | v2 P2 billboards | done: 92 ad lines, all formats, itest_p2 9-14 readable ads |
 | v3 Phase A "fix what is wrong" | done, see below |
+| v4 Phase A "ads that are actually ads" | done |
+| v4 Phase B "five different sceneries" | done |
+| v4 Phase C "showpiece skies" + screenshots | done, see the v4 section at the bottom |
 
 ## v3 Phase B (sci-fi sky) — done
 
@@ -211,3 +214,51 @@ real injected mouse events).
 - Avoid redefining raylib's `MAGENTA` (we renamed ours CUR_*).
 - gcc dislikes nested `Color`-in-struct aggregate initializers
   (`-Wmissing-braces`); environment tables are runtime-initialized instead.
+
+## v4 (2026-12-12): five different cities, real ads, showpiece skies
+
+The owner review found the v3 sceneries were RECOLORS of one layout, the ads
+were repetitive single words with cut-off text, the skies were sparse, and
+the screenshots were all zoom 1.22 from one spot with invisible weather.
+
+**Phase A — ads that are actually ads** (`src/adcopy.c/h`, `billboards.c`):
+200+ original full messages ("BRAND // tagline [price/CTA]", 8 corporate
+voices + citywide independents) + 93 stacked-slogan banners, served
+per-district ROUND-ROBIN with a 10-pick exclusion ring (no message 3x in one
+view). Panels are pixel-measured at generation; pickers return NULL when no
+line fits and the ad is skipped — nothing unreadable or cut off is ever
+placed. Lamp flags became logo tiles; freestanding kiosks stand in pads and
+plazas; the lamp band carries slogan posters. Ads fade out over the
+celestial body (keep-out). New `--selftest-ads` gate (30 views: >=5 distinct,
+>=6 distinct readable, no 3x repeats, no text <12 chars except logo/price
+tiles) plus `--selftest-layout` stay green.
+
+**Phase B — five genuinely different sceneries** (`scenery_gen.c/h`):
+per-scenery world GENERATION (widths/heights/gaps/mega frequency/shape mix/
+silhouette kinds; switching regenerates the city from the same seed) +
+per-shape building draws (orbital stalk+disc/ring, foundry smokestacks with
+smoke and cooling towers with steam, cryo glass domes with lit interiors and
+ice spires, harbor container blocks on piers), nine parallax silhouette
+kinds, per-scenery grounds (water+reflections, frozen lake, acid pools,
+clouds under the promenade), harbor cranes/containers/lighthouse, foundry
+pipe bridges, per-scenery vehicles (ferries, cargo drones, ore crawlers,
+snowcats, hover pods). New `--selftest-diff` gate: all 10 scenery pairs must
+differ in structure, Sobel edges AND hue; a tint-only control fails it.
+Budgets at 1080p zoom 0.35 heavy weather: D 136-242 / PRM 15.2k-20.2k
+(bars 400 / 25,000).
+
+**Phase C — showpiece skies** (`sky.c`): per-scenery aurora (CRYO: 8 vivid
+ribbons across the whole sky), layered celestial glow halos, god-ray light
+shafts (orbital/foundry), drifting cloud banks with lit edges, hash-timed
+shooting stars, distant ships, giant ringed planet at a third of the sky
+for ORBITAL. WX_SNOW weather added. Planets/moons stay behind buildings and
+ads by draw order + the Phase A keep-out.
+
+**Screenshots**: `--selftest-shots docs/screenshots` writes the 25-PNG
+owner set deterministically (3 clear-night zoom-1.0 views + 1 heavy-weather
++ 1 zoom-0.35 overview per scenery), with settled weather blends so
+rain/snow/embers are visible.
+
+All gates PASS: selftest-world (all 5 layouts), selftest-layout,
+selftest-ads, selftest-diff, budgets. What could NOT be verified here:
+visual quality (no eyes — geometry gates only) and real FPS (software GL).

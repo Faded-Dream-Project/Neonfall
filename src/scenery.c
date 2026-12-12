@@ -19,7 +19,12 @@ static void fill_sky(SkyParams *p, int sceneryId, u64 seed, bool hasPlanet,
                      Color nebA, Color nebB, bool ringArcs, Color arcCol,
                      Color aurora, int mega, Color megaCol,
                      int searchlights, Color searchCol, int stars,
-                     Color laneCol) {
+                     Color laneCol,
+                     // v4 Phase C showpiece layers
+                     int auroraRibbons, bool auroraFullSky,
+                     int clouds, Color cloudCol,
+                     bool shafts, int shootingStars, int ships, Color shipCol,
+                     f32 glowScale) {
     memset(p, 0, sizeof(*p));
     p->sceneryId = sceneryId;
     p->seed = seed;
@@ -33,6 +38,15 @@ static void fill_sky(SkyParams *p, int sceneryId, u64 seed, bool hasPlanet,
     p->searchlights = searchlights; p->searchCol = searchCol;
     p->starCount = stars;
     p->skyLaneCol = laneCol;
+    p->auroraRibbons = auroraRibbons;
+    p->auroraFullSky = auroraFullSky;
+    p->cloudCount = clouds;
+    p->cloudCol = cloudCol;
+    p->lightShafts = shafts;
+    p->shootingStars = shootingStars;
+    p->ships = ships;
+    p->shipCol = shipCol;
+    p->glowScale = glowScale;
 }
 
 void scenery_init(u64 seed) {
@@ -59,7 +73,10 @@ void scenery_init(u64 seed) {
              (Color){ 70, 240, 200, 255 },
              1, (Color){ 24, 28, 44, 255 },          // space elevator
              3, (Color){ 140, 220, 255, 255 }, 240,
-             (Color){ 150, 220, 255, 255 });
+             (Color){ 150, 220, 255, 255 },
+             3, false,                               // aurora: subtle ribbons
+             4, (Color){ 60, 44, 92, 255 },          // clouds (magenta-lit)
+             false, 2, 2, (Color){ 30, 34, 52, 255 }, 1.0f);
 
     // --- 2. ORBITAL SKY CITY: giant ringed planet, clean white/teal --------
     d = &SCENERIES[1];
@@ -76,13 +93,16 @@ void scenery_init(u64 seed) {
     fill_sky(&d->sky, 1, seed, true,
              (Color){ 214, 178, 140, 255 }, (Color){ 120, 82, 66, 255 },
              (Color){ 210, 226, 232, 255 },
-             0.60f, 0.28f, 92.0f,                  // huge, low over horizon
+             0.60f, 0.28f, 150.0f,                 // HUGE: a third of the sky
              (Color){ 40, 70, 120, 255 }, (Color){ 150, 200, 220, 255 },
              true, (Color){ 200, 220, 240, 255 },
              (Color){ 160, 230, 255, 255 },
              3, (Color){ 60, 70, 90, 255 },          // skybridges
              2, (Color){ 190, 235, 255, 255 }, 300,
-             (Color){ 220, 250, 255, 255 });
+             (Color){ 220, 250, 255, 255 },
+             2, false,                               // faint teal ribbons
+             5, (Color){ 170, 190, 208, 255 },       // clean white clouds
+             true, 3, 5, (Color){ 70, 90, 110, 255 }, 1.4f);  // shafts + ships
 
     // --- 3. TOXIC FOUNDRY: smokestacks, flare stacks, orange-red sky -------
     d = &SCENERIES[2];
@@ -107,7 +127,10 @@ void scenery_init(u64 seed) {
              (Color){ 255, 120, 40, 255 },
              2, (Color){ 40, 22, 14, 255 },          // arcology domes
              0, (Color){ 0, 0, 0, 0 }, 60,
-             (Color){ 255, 190, 90, 255 });
+             (Color){ 255, 190, 90, 255 },
+             0, false,                               // no aurora in the smog
+             7, (Color){ 96, 52, 28, 255 },          // heavy smog banks
+             true, 1, 2, (Color){ 58, 34, 20, 255 }, 1.5f);  // sun shafts
 
     // --- 4. CRYO ARCOLOGY: glass domes, ice spires, vivid aurora -----------
     d = &SCENERIES[3];
@@ -132,7 +155,10 @@ void scenery_init(u64 seed) {
              (Color){ 90, 255, 210, 255 },
              2, (Color){ 90, 105, 130, 255 },       // arcology domes
              2, (Color){ 200, 240, 255, 255 }, 260,
-             (Color){ 210, 240, 255, 255 });
+             (Color){ 210, 240, 255, 255 },
+             8, true,                               // THE aurora sky
+             2, (Color){ 120, 150, 185, 255 },      // thin icy wisps
+             false, 3, 0, (Color){ 0, 0, 0, 0 }, 1.2f);
 
     // --- 5. SUNKEN HARBOR: flooded coast, water at street level -------------
     d = &SCENERIES[4];
@@ -157,7 +183,10 @@ void scenery_init(u64 seed) {
              1, (Color){ 30, 36, 52, 255 },          // space elevator
              4, (Color){ 240, 245, 255, 255 },      // lighthouse beams
              90,
-             (Color){ 120, 230, 210, 255 });
+             (Color){ 120, 230, 210, 255 },
+             2, false,                               // faint storm ribbons
+             8, (Color){ 70, 66, 88, 255 },          // heavy storm clouds
+             false, 3, 3, (Color){ 44, 48, 62, 255 }, 0.9f);  // sea ships
 
     s_current = 0;
     sky_set_params(&SCENERIES[0].sky);
