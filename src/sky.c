@@ -421,9 +421,11 @@ static void draw_ships(const SkyParams *p, int screenW, int screenH,
 static void draw_aurora(const SkyParams *p, int screenW, int screenH,
                         f32 night, f32 time) {
     if (night < 0.35f || p->auroraRibbons <= 0) return;
-    const int SEG = 22;
+    // v7: 48 columns (was 22) — at 1080p the coarse column pitch made the
+    // height steps read as vertical corrugation on the curtains
+    const int SEG = 48;
     f32 px[2 * (SEG + 1)], py[2 * (SEG + 1)];
-    static Color topCol[2 * 23], botCol[2 * 23];   // per-column strip colors
+    static Color topCol[2 * 49], botCol[2 * 49];   // per-column strip colors
     for (int ribbon = 0; ribbon < p->auroraRibbons; ribbon++) {
         f32 frac = (f32)ribbon / (f32)p->auroraRibbons;
         f32 baseY = (f32)screenH *
@@ -442,14 +444,20 @@ static void draw_aurora(const SkyParams *p, int screenW, int screenH,
                 f32 sway = sinf(phase + t * 9.0f + ribbon * 1.3f) *
                                (p->auroraFullSky ? 22.0f : 14.0f) +
                            sinf(phase * 1.7f + t * 23.0f + ribbon * 2.0f) * 6.0f;
-                f32 h = (58.0f + 26.0f * sinf(phase * 1.3f + t * 7.0f +
-                                              ribbon * 0.7f)) *
+                f32 hAmp = (band == 2) ? 8.0f : 26.0f;
+                // v7: the thin bright base band keeps a nearly constant
+                // thickness — its per-column width steps were the visible
+                // "bar code" striping
+                f32 h = (58.0f + hAmp * sinf(phase * 1.3f + t * 7.0f +
+                                             ribbon * 0.7f)) *
                         (p->auroraFullSky ? 1.35f : 1.0f) * BAND_W[band] *
                         nf_clampf(night, 0.0f, 1.0f);
                 u8 a = (u8)nf_clampf(alpha * BAND_A[band], 0.0f, 235.0f);
                 Color edge = p->auroraCol;
-                if ((s + ribbon + band) % 7 == 2)   // colour drift along the ribbon
-                    edge = nf_lerp_color(edge, WHITE, 0.35f);
+                // v7: colour drift along the ribbon is CONTINUOUS (the old
+                // every-7th-column bucket drew regular bright stripes)
+                f32 drift = 0.5f + 0.5f * sinf(t * 11.0f + ribbon * 2.4f);
+                edge = nf_lerp_color(edge, WHITE, 0.32f * drift * drift);
                 px[2 * s] = x;
                 py[2 * s] = baseY + sway - h;              // top: transparent
                 px[2 * s + 1] = x;
