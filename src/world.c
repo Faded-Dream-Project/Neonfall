@@ -175,7 +175,7 @@ static void gen_buildings(World *w, Rng *r) {
         f32 plazaX = 0, plazaW = 0;
         if (rng_chance(r, d->plazaChance)) {
             plazaGap = true;
-            plazaW = rng_range(r, 420.0f, 1100.0f);
+            plazaW = rng_range(r, 300.0f, 680.0f);
             plazaX = rng_range(r, d->x0 + 200.0f, d->x1 - 200.0f - plazaW);
         }
 

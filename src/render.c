@@ -213,6 +213,7 @@ static void render_scene(App *app) {
     draw_sil_layer(&app->world.skyline, &app->cam, &app->env, app->screenW, app->screenH, false, app->time);
     draw_sil_layer(&app->world.distant, &app->cam, &app->env, app->screenW, app->screenH, true, app->time);
     draw_sil_layer(&app->world.mid, &app->cam, &app->env, app->screenW, app->screenH, true, app->time);
+    blimps_draw(app->bills, &app->cam, app->screenW, app->screenH, app->time, &app->env);
     ground_draw_back(&app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
     buildings_draw(&app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
     roads_draw(&app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);

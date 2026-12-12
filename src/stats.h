@@ -15,6 +15,7 @@ typedef enum {
     NF_ST_CARS,
     NF_ST_PEOPLE,
     NF_ST_SIL,          // parallax silhouette items
+    NF_ST_ADS16,        // visible ads with >=16px text (readable at zoom 1)
     NF_ST_COUNT_
 } NfStatSlot;
 

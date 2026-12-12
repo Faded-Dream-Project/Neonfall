@@ -34,6 +34,39 @@
   remaining item for the user to run** (`./neonfall --seed N` and leave it
   panning; or `--selftest 108000 OUTDIR` headless).
 
+## v2 Phase 2 (billboards) — done
+
+Billboards reworked end-to-end: 92 original ad lines in 8 corporate voices;
+formats are LED text walls (scrolling), price-countdown / star-rating /
+logo-morph "commercials", glitch and broken signs, vertical neon banners,
+street-level neon shop signs, rooftop mega-signs on tall towers, floating
+holo-ads, lamp-post flag ads along the whole street (they cover plazas and
+road landing pads too) and three ad blimps crossing the sky with scrolling
+LED bands. Plaza gaps were shrunk (300-680 px). All ad text renders in the
+embedded Orbitron font; readable-ad counts are >= 16 screen px. Verified by
+tests/scripts/itest_p2.py: at 1920x1080, zoom pinned at 1.0, four camera
+positions (0/25/50/75% of the street, moved by real minimap clicks) each
+show 9-14 readable ads (bar: >= 6), text strokes and a blimp confirmed in
+pixels. At 1280x720 the same test shows 7-9 readable ads on building-rich
+positions; the two positions that straddle road landing pads still dip to
+~3-6 (lamp flags help; more plaza/pad fill is possible future polish).
+The selftest SHOT log now includes ads16 (readable-ad count) as ground
+truth.
+
+## v2 Phase 3 (five sceneries) — NOT STARTED
+
+Everything below remains to do: data-driven scenery system (sky, celestial
+objects, megastructures, building palette, ground palette, ambient FX,
+vehicle/ad style, all deterministic from the seed), the five themes
+(NEON MEGACITY / ORBITAL SKY CITY / TOXIC FOUNDRY / CRYO ARCOLOGY /
+SUNKEN HARBOR), HUD buttons + keys 1-5 (this REMAPS the current 1-5 tod
+keys — move tod/weather/season to other keys, e.g. T/Y/U cycles), per-
+scenery sky caching in RenderTextures, per-scenery selftests + soaks
+(10,800 frames each) and draw-call budgets. Also remaining from the task
+text: per-frame draw-call reporting (rlgl exposes no public counter in
+6.2 — the element counters in the HUD/stats are the current proxy) and
+updating README/--help for the scenery controls.
+
 ## v2 Phase 1 (foundation fixes) — done
 
 Ground cross-section (sidewalk/curb/asphalt/soil with strata, pipes,

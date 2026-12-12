@@ -49,6 +49,7 @@ typedef struct App {
     bool debugInput;         // --debug-input: log mouse/key/wheel state
     bool debugButtons;       // --debug-buttons: dump HUD button rects (test rig)
     bool noTour;             // --no-tour: plain selftest (no scripted env tour)
+    int winW, winH;          // --window W H override (0 = default)
 } App;
 
 #endif // NF_APP_H

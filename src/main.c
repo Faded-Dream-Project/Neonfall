@@ -17,10 +17,11 @@
 
 static void print_help(void) {
     printf("NEONFALL %s — ambient cyberpunk city diorama\n\n", NF_VERSION);
-    printf("usage: neonfall [--seed N] [--random] [--selftest FRAMES OUTDIR]\n");
+    printf("usage: neonfall [--seed N] [--random] [--window W H] [--selftest FRAMES OUTDIR]\n");
     printf("                [--selftest-world [SEEDS]]\n\n");
     printf("  --seed N           deterministic world from seed N\n");
     printf("  --random           pick a random seed for this launch\n");
+    printf("  --window W H       window size (default %dx%d)\n", NF_WINDOW_W, NF_WINDOW_H);
     printf("  --selftest F D     run F frames headless, screenshot every 100 frames into D, then exit\n");
     printf("  --selftest-world N generate N seeds (default 200) and verify that no\n");
     printf("                     building intersects a road footprint and every\n");
@@ -123,6 +124,9 @@ static void parse_args(App *app, int argc, char **argv, bool *randomSeed,
             app->debugButtons = true;
         } else if (strcmp(argv[i], "--no-tour") == 0) {
             app->noTour = true;
+        } else if (strcmp(argv[i], "--window") == 0 && i + 2 < argc) {
+            app->winW = atoi(argv[++i]);
+            app->winH = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             print_help();
             exit(0);
@@ -154,6 +158,8 @@ int main(int argc, char **argv) {
            randomSeed ? " (random)" : " (default)");
 
     InitWindow(NF_WINDOW_W, NF_WINDOW_H, NF_TITLE);
+    if (app.winW >= 320 && app.winH >= 240)
+        SetWindowSize(app.winW, app.winH);
     SetWindowState(FLAG_WINDOW_RESIZABLE);
     SetExitKey(KEY_NULL);   // ESC opens the pause menu instead (raylib default: quit)
     SetTargetFPS(NF_TARGET_FPS);
@@ -168,6 +174,7 @@ int main(int argc, char **argv) {
     env_init(&app.env);
     world_generate(&app.world, app.seed);   // world first — billboards attach
     app.bills = billboards_create(&app.world, app.seed);   // to its buildings
+    printf("GEN buildings=%d ads=%d\n", app.world.buildingCount, app.bills->count);
     app.screenW = GetScreenWidth();
     app.screenH = GetScreenHeight();
 
@@ -283,7 +290,7 @@ int main(int argc, char **argv) {
             snprintf(name, sizeof(name), "%.250s/shot_%05ld.png",
                      app.selftestDir, frame);
             TakeScreenshot(name);
-            printf("SHOT %s cam=(%.0f,%.0f) zoom=%.2f tod=%s wx=%s se=%s pause=%d sky=(%d,%d,%d)(%d,%d,%d) blend=%.2f elms B%d/BB%d/C%d/P%d/S%d\n", name,
+            printf("SHOT %s cam=(%.0f,%.0f) zoom=%.2f tod=%s wx=%s se=%s pause=%d sky=(%d,%d,%d)(%d,%d,%d) blend=%.2f elms B%d/BB%d/C%d/P%d/S%d/A%d\n", name,
                    app.cam.x, app.cam.y, app.cam.zoom,
                    env_tod_name(&app.env), env_weather_name(&app.env),
                    env_season_name(&app.env), (int)app.hud.paused,
@@ -292,7 +299,7 @@ int main(int argc, char **argv) {
                    app.env.blend,
                    nf_stats_get(NF_ST_BUILDINGS), nf_stats_get(NF_ST_BILLBOARDS),
                    nf_stats_get(NF_ST_CARS), nf_stats_get(NF_ST_PEOPLE),
-                   nf_stats_get(NF_ST_SIL));
+                   nf_stats_get(NF_ST_SIL), nf_stats_get(NF_ST_ADS16));
         }
     }
 
