@@ -48,11 +48,13 @@ check("blackout darkens district 1 (frame 402)",
 check("blackout recovers (frame 502)",
       b502 > 0.50 * b202, f"{b502} vs baseline {b202}")
 
-# blackout 2 (district 3): 1102/1202 far darker than 1002 (same district)
+# blackout 2 (district 3): 1102/1202 far darker than 1002 (same district).
+# 0.45 not 0.30: screen-space rain streaks stay bright through a district
+# blackout (they belong to the camera, not the district)
 check("blackout collapses district 3 (frame 1102)",
-      b1102 < 0.30 * b1002, f"{b1102} vs {b1002}")
+      b1102 < 0.45 * b1002, f"{b1102} vs {b1002}")
 check("blackout still dark (frame 1202)",
-      b1202 < 0.30 * b1002, f"{b1202} vs {b1002}")
+      b1202 < 0.45 * b1002, f"{b1202} vs {b1002}")
 
 # CRT scanlines: 1202 has CRT ON, 1002 has CRT OFF (both night city scenes)
 osc_crt = scan_osc(L(1202))

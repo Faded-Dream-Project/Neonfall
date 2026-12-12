@@ -41,7 +41,18 @@
 - Parallax layers' `baseY` is in layer space (world * parallax).
 - Screenshots under Xvfb/llvmpipe need the settle `WaitTime(0.12)` before
   `TakeScreenshot` (already in the selftest); shot cadence is every 100
-  frames (`frame % 100 == 2`).
+  frames (`frame % 100 == 2`). The selftest passes ABSOLUTE paths to
+  TakeScreenshot (raylib 6.2 prefixes relative names with the CWD at
+  InitWindow), so `--selftest F D` really writes into D now.
+- Env particles (rain/snow) are SCREEN-SPACE and must wrap within the real
+  window size — env_update takes screenW/screenH. They were once hardcoded
+  to a 1920x1080 space and were invisible at 1280x720.
+- xdotool rig: the app process has TWO X windows (hidden GLFW/GLX helper
+  + the real one). Focus by `xdotool search --onlyvisible --name NEONFALL`
+  — searching by PID returns the hidden window first and keys go nowhere.
+  Hold keys (keydown/sleep/keyup) so a press spans a frame poll, and pace
+  injected states >= 12 wall-seconds apart: llvmpipe runs 10-20 fps, one
+  screenshot per 100 frames.
 - Window is 1280x720 at X screen (320,180); injected mouse coords are
   window-local — translate (see `tests/scripts/nf-test.sh`).
 - raylib's default exit key IS Escape (`WindowShouldClose`) — disabled with

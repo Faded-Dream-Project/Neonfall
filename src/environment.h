@@ -69,7 +69,7 @@ typedef struct Env {
 
 void env_init(Env *e);
 void env_shutdown(Env *e);   // unload shader + render texture
-void env_update(Env *e, const World *w, const CameraState *cam, f32 dt, f32 time);
+void env_update(Env *e, const World *w, const CameraState *cam, int screenW, int screenH, f32 dt, f32 time);
 void env_cycle_tod(Env *e);            // advance phase by dt (auto cycle)
 
 // state setters (each starts a smooth blend)

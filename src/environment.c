@@ -10,6 +10,7 @@
 #include "environment.h"
 
 #include "raylib.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -288,24 +289,24 @@ static void update_blackout(Env *e, f32 dt, f32 time) {
     e->districtLight[e->blackoutDistrict] = light;
 }
 
-static void update_particles(Env *e, f32 dt, f32 time) {
+static void update_particles(Env *e, int screenW, int screenH, f32 dt, f32 time) {
     // rain
     e->rainN = (int)(e->rain * NF_RAIN_PARTICLES_MAX);
     if (e->rainN > NF_RAIN_PARTICLES_MAX) e->rainN = NF_RAIN_PARTICLES_MAX;
     if (e->rainN > 0 && e->rainP[0].x == 0.0f && e->rainP[0].y == 0.0f) {
         for (int i = 0; i < NF_RAIN_PARTICLES_MAX; i++) {
-            e->rainP[i].x = (f32)(nf_hash_u32((u32)i * 2654435761u) % 1920);
-            e->rainP[i].y = (f32)(nf_hash_u32((u32)i * 2246822519u) % 1080);
+            e->rainP[i].x = (f32)(nf_hash_u32((u32)i * 2654435761u) % (u32)screenW);
+            e->rainP[i].y = (f32)(nf_hash_u32((u32)i * 2246822519u) % (u32)screenH);
         }
     }
     for (int i = 0; i < e->rainN; i++) {
         e->rainP[i].y += (620.0f + (i % 7) * 26.0f) * dt * (0.5f + e->rain * 0.6f);
         e->rainP[i].x -= 140.0f * dt;
-        if (e->rainP[i].y > 1090.0f) {
+        if (e->rainP[i].y > screenH + 10.0f) {
             e->rainP[i].y = -10.0f;
-            e->rainP[i].x = 1930.0f;
+            e->rainP[i].x = (f32)(nf_hash_u32((u32)i * 7919u + (u32)e->rainP[i].y) % (u32)screenW);
         }
-        if (e->rainP[i].x < -10.0f) e->rainP[i].x = 1930.0f;
+        if (e->rainP[i].x < -10.0f) e->rainP[i].x = (f32)screenW + 10.0f;
     }
 
     // snow
@@ -313,19 +314,19 @@ static void update_particles(Env *e, f32 dt, f32 time) {
     if (e->snowN > NF_SNOW_PARTICLES_MAX) e->snowN = NF_SNOW_PARTICLES_MAX;
     if (e->snowN > 0 && e->snowP[0].x == 0.0f && e->snowP[0].y == 0.0f) {
         for (int i = 0; i < NF_SNOW_PARTICLES_MAX; i++) {
-            e->snowP[i].x = (f32)(nf_hash_u32((u32)i * 40503u) % 1920);
-            e->snowP[i].y = (f32)(nf_hash_u32((u32)i * 1013904223u) % 1080);
+            e->snowP[i].x = (f32)(nf_hash_u32((u32)i * 40503u) % (u32)screenW);
+            e->snowP[i].y = (f32)(nf_hash_u32((u32)i * 1013904223u) % (u32)screenH);
         }
     }
     for (int i = 0; i < e->snowN; i++) {
         e->snowP[i].y += (34.0f + (i % 5) * 12.0f) * dt;
         e->snowP[i].x += sinf(time * 0.7f + (f32)i) * 26.0f * dt;
-        if (e->snowP[i].y > 1090.0f) {
+        if (e->snowP[i].y > screenH + 10.0f) {
             e->snowP[i].y = -10.0f;
-            e->snowP[i].x = (f32)(nf_hash_u32((u32)i * 2246822519u) % 1920);
+            e->snowP[i].x = (f32)(nf_hash_u32((u32)i * 2246822519u) % (u32)screenW);
         }
-        if (e->snowP[i].x < -10.0f) e->snowP[i].x = 1930.0f;
-        if (e->snowP[i].x > 1930.0f) e->snowP[i].x = -10.0f;
+        if (e->snowP[i].x < -10.0f) e->snowP[i].x = (f32)screenW + 10.0f;
+        if (e->snowP[i].x > screenW + 10.0f) e->snowP[i].x = -10.0f;
     }
 
     // lightning
@@ -339,7 +340,7 @@ static void update_particles(Env *e, f32 dt, f32 time) {
     if (e->boltT > 0.0f) e->boltT = nf_maxf(0.0f, e->boltT - dt * 3.4f);
 }
 
-void env_update(Env *e, const World *w, const CameraState *cam, f32 dt, f32 time) {
+void env_update(Env *e, const World *w, const CameraState *cam, int screenW, int screenH, f32 dt, f32 time) {
     (void)w; (void)cam;
     // auto-cycle the clock
     if (e->autoCycle) {
@@ -370,7 +371,7 @@ void env_update(Env *e, const World *w, const CameraState *cam, f32 dt, f32 time
     if (e->blend >= 1.0f) snap_to(&e->from, e);
 
     update_blackout(e, dt, time);
-    update_particles(e, dt, time);
+    update_particles(e, screenW, screenH, dt, time);
 }
 
 void env_cycle_tod(Env *e) {
@@ -382,33 +383,7 @@ void env_cycle_tod(Env *e) {
 // ---------------------------------------------------------------------------
 // Screen-space overlays (drawn after the world, before the HUD).
 void env_draw_overlays(const Env *e, int screenW, int screenH, f32 time) {
-    // rain: slanted streaks; acid rain is green and sizzles at street level
-    if (e->rainN > 0) {
-        bool acid = e->weather == WX_ACID;
-        Color rc = acid ? (Color){ 120, 255, 160, 150 } : (Color){ 160, 180, 210, 120 };
-        for (int i = 0; i < e->rainN; i++)
-            DrawLine((int)e->rainP[i].x, (int)e->rainP[i].y,
-                     (int)(e->rainP[i].x + 8.0f), (int)(e->rainP[i].y + 15.0f), rc);
-        // sizzle sparks where rain hits the street
-        if (acid) {
-            for (int i = 0; i < 24; i++) {
-                u32 h = nf_hash_u32((u32)i * 31 + (u32)(time * 22.0f));
-                if ((h & 3) == 0)
-                    DrawPixel((int)(e->rainP[h % (u32)e->rainN].x),
-                             (int)(e->rainP[h % (u32)e->rainN].y),
-                             (Color){ 180, 255, 200, 200 });
-            }
-        }
-    }
-
-    // snow
-    if (e->snowN > 0) {
-        Color sc = { 235, 240, 250, 210 };
-        for (int i = 0; i < e->snowN; i++)
-            DrawPixel((int)e->snowP[i].x, (int)e->snowP[i].y, sc);
-    }
-
-    // fog/smog: translucent gradient bands, denser near the horizon
+    // fog/smog first, so the precipitation is drawn on top and stays visible
     if (e->fog > 0.02f) {
         Color fc = nf_fade(e->tint, (u8)(70 * e->fog));
         for (int i = 0; i < 4; i++) {
@@ -421,7 +396,36 @@ void env_draw_overlays(const Env *e, int screenW, int screenH, f32 time) {
         DrawRectangle(0, 0, screenW, screenH, e->tint);
     }
 
-    // lightning flash (double-strike envelope)
+    // rain: bright slanted streaks; acid rain is green and sizzles on impact
+    if (e->rainN > 0) {
+        bool acid = e->weather == WX_ACID;
+        Color rc = acid ? (Color){ 120, 255, 160, 190 } : (Color){ 175, 195, 225, 160 };
+        for (int i = 0; i < e->rainN; i++) {
+            DrawLine((int)e->rainP[i].x, (int)e->rainP[i].y,
+                     (int)(e->rainP[i].x + 8.0f), (int)(e->rainP[i].y + 16.0f), rc);
+            DrawLine((int)e->rainP[i].x + 1, (int)e->rainP[i].y,
+                     (int)(e->rainP[i].x + 9.0f), (int)(e->rainP[i].y + 16.0f), rc);
+        }
+        // sizzle sparks where rain hits the street
+        if (acid) {
+            for (int i = 0; i < 24; i++) {
+                u32 h = nf_hash_u32((u32)i * 31 + (u32)(time * 22.0f));
+                if ((h & 3) == 0)
+                    DrawRectangle((int)(e->rainP[h % (u32)e->rainN].x),
+                                  (int)(e->rainP[h % (u32)e->rainN].y),
+                                  2, 2, (Color){ 190, 255, 210, 220 });
+            }
+        }
+    }
+
+    // snow: opaque 2x2 flakes so they read at any window size
+    if (e->snowN > 0) {
+        Color sc = { 238, 242, 252, 255 };
+        for (int i = 0; i < e->snowN; i++)
+            DrawRectangle((int)e->snowP[i].x, (int)e->snowP[i].y, 2, 2, sc);
+    }
+
+    // lightning flash (double-strike envelope) on top of everything
     if (e->boltT > 0.0f) {
         f32 a = e->boltT > 0.75f ? 1.0f
               : e->boltT > 0.55f ? 0.15f

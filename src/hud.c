@@ -239,12 +239,15 @@ void hud_draw(Hud *h, App *app) {
     if (!h->visible) return;
 
     // ---- top-left: clock + seed -------------------------------------------
-    Rectangle tl = { 8, 8, 190, 62 };
+    Rectangle tl = { 8, 8, 190, 78 };
     DrawRectangle((int)tl.x, (int)tl.y, (int)tl.width, (int)tl.height, HUD_PANEL);
     hud_frame(tl, HUD_CYAN);
     draw_clock(h, &app->env, (int)tl.x + 10, (int)tl.y + 8);
     DrawText(TextFormat("SEED %llu", (unsigned long long)app->seed),
              (int)tl.x + 10, (int)tl.y + 36, 10, HUD_DIM);
+    DrawText(TextFormat("CAM %.0f,%.0f  ZOOM %.2f", app->cam.x, app->cam.y,
+                        app->cam.zoom),
+             (int)tl.x + 10, (int)tl.y + 52, 10, (Color){ 150, 200, 220, 220 });
 
     // ---- top-right: environment readout -----------------------------------
     Rectangle tr = { w - 208, 8, 200, 62 };
@@ -310,9 +313,6 @@ void hud_draw(Hud *h, App *app) {
     f32 vx1 = mm.x + nf_clampf((vr.x + vr.w) / NF_WORLD_W, 0.0f, 1.0f) * mm.width;
     DrawRectangleLines((int)vx0, (int)mm.y + 1, (int)(vx1 - vx0) + 1, (int)mm.height - 2,
                        HUD_CYAN);
-    DrawText(TextFormat("CAM %.0f,%.0f  ZOOM %.2f", app->cam.x, app->cam.y, app->cam.zoom),
-             (int)mm.x + 6, (int)mm.y + 8, 11, (Color){ 150, 200, 220, 220 });
-
     // ---- toggle panel (right side) -------------------------------------------
     if (h->panelOpen) {
         f32 px = (f32)w - 190, py = 84;

@@ -61,7 +61,9 @@ all: $(BIN)
 $(BIN): $(OBJ) $(RAYLIB_LIB)
 	$(CC) -o $@ $(OBJ) $(RAYLIB_LIBS) $(LDFLAGS)
 
-%.o: %.c $(wildcard src/*.h)
+# order-only prereq: with the bundled raylib, objects must not compile before
+# the clone/build produced .deps/raylib/src/raylib.h
+%.o: %.c $(wildcard src/*.h) | $(RAYLIB_LIB)
 	$(CC) $(CFLAGS) $(RAYLIB_CFLAGS) -c $< -o $@
 
 # --- automatic raylib fetch + static build -----------------------------------

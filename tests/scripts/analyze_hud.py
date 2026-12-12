@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """Analyze the M7 HUD interaction test (tests/scripts/itest_hud.sh).
 
-Key sequence injected: ESC (pause), ESC (close), H (hide), H (show), B.
-Checks, across the whole shot set:
-  - boot/hud visible early: bright clock-box pixels (>150)
-  - pause menu visible at some frame: bright center panel (>35 mean)
-  - HUD hidden at some later frame: clock box dims to city background (<120)
-  - ESC did NOT quit: >= 10 shots exist (the app ran to frame 1000)
+Key sequence injected (held keydown/keyup, ~12s per state):
+  ESC (pause open) ... ESC (close) ... H (hide) ... H (show) ... B (blackout)
+
+Checks, across the shot set (screenshot cadence: every 100 frames):
+  - pause menu appears: magenta panel-title pixels in the pause frame
+    (HUD is drawn after weather overlays, so weather cannot fake this)
+  - H hides the HUD: clock-box text (bright cyan) disappears in later frames
+  - ESC did NOT quit: the app kept running past the pause (>= 10 shots)
+  - HUD visible early (boot/HUD-on frames have bright clock-box text)
 """
+import glob
+import re
 import sys
 import numpy as np
 from PIL import Image
@@ -20,23 +25,42 @@ def check(name, cond, detail=""):
     if not cond:
         fails.append(name)
 
-import glob
-files = sorted(glob.glob(f"{S}/shot_*.png"))
-check("ESC no longer quits (10 shots)", len(files) >= 10, f"{len(files)} shots")
+def frame_no(path):
+    m = re.search(r"shot_(\d+)\.png$", path)
+    return int(m.group(1)) if m else -1
 
-hud_on = pause_on = hud_off = False
+def load(path):
+    return np.asarray(Image.open(path).convert("RGB"), dtype=np.int32)
+
+files = sorted(glob.glob(f"{S}/shot_*.png"))
+check("ESC no longer quits (>= 10 shots)", len(files) >= 10, f"{len(files)} shots")
+
+pause_seen = hud_on = hud_off = False
 for f in files:
-    a = np.asarray(Image.open(f).convert("L"), dtype=np.float32)
-    if a[10:70, 10:200].max() > 150:
+    n = frame_no(f)
+    a = load(f)
+    h, w = a.shape[:2]
+    gray = a.mean(axis=2)
+
+    # pause panel title: "NEONFALL // PAUSED VIEW" in HUD magenta (255,60,180)
+    # sits at (w/2-132, h/2-94), ~13px tall
+    tx0, tx1 = w // 2 - 140, w // 2 + 180
+    ty0, ty1 = h // 2 - 100, h // 2 - 78
+    band = a[ty0:ty1, tx0:tx1]
+    magenta = ((band[:, :, 0] > 180) & (band[:, :, 1] < 120) & (band[:, :, 2] > 120)).sum()
+    if magenta > 40:
+        pause_seen = True
+
+    # clock box text: bright cyan (90,240,255), never weather-dimmed
+    hudbox = gray[10:70, 10:200].max()
+    if hudbox > 150:
         hud_on = True
-    if a[300:420, 480:800].mean() > 35:
-        pause_on = True
-    if a[10:70, 10:200].max() < 120 and a.mean() > 15:
+    if n > 100 and hudbox < 120:
         hud_off = True
 
-check("HUD visible (clock box bright)", hud_on)
-check("pause menu appears (center panel)", pause_on)
-check("H hides the HUD (clock box dims)", hud_off)
+check("pause menu appears (magenta title)", pause_seen)
+check("HUD visible early (clock text)", hud_on)
+check("H hides the HUD (clock text gone)", hud_off)
 
 print(f"\n{len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

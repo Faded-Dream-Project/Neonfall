@@ -1,6 +1,7 @@
 // ---------------------------------------------------------------------------
 // main.c — init, argument parsing, main loop.
 // ---------------------------------------------------------------------------
+#define _XOPEN_SOURCE 700   // realpath() for the selftest screenshot paths
 #include "app.h"
 #include "render.h"
 #include "hud.h"
@@ -19,7 +20,7 @@ static void print_help(void) {
     printf("  --selftest F D  run F frames headless, screenshot every few frames into D, then exit\n");
     printf("  --help          this text\n\n");
     printf("controls: edge-scroll / WASD / drag(right|middle) pan, wheel zoom, H HUD,\n");
-    printf("          F11 fullscreen, ESC quit\n");
+    printf("          F11 fullscreen, ESC pause menu\n");
 }
 
 static void parse_args(App *app, int argc, char **argv) {
@@ -70,10 +71,11 @@ int main(int argc, char **argv) {
 
     if (app.selftestFrames >= 0 && app.selftestDir[0]) {
         mkdir(app.selftestDir, 0755);
-        if (chdir(app.selftestDir) != 0) {
-            fprintf(stderr, "neonfall: cannot chdir to '%s'\n", app.selftestDir);
-            app.selftestFrames = -1;
-        }
+        // raylib 6.2 resolves relative screenshot names against the CWD at
+        // InitWindow time, so pass ABSOLUTE paths to put files in OUTDIR
+        char abs[512];
+        if (realpath(app.selftestDir, abs) != NULL)
+            snprintf(app.selftestDir, sizeof(app.selftestDir), "%s", abs);
     }
 
     long frame = 0;
@@ -115,7 +117,7 @@ int main(int argc, char **argv) {
         people_update(app.people, &app.world, &app.cam, app.screenW, app.screenH,
                       app.dt, app.env.rain, app.env.winter);
         billboards_update(app.bills, &app.cam, app.screenW, app.screenH, app.dt);
-        env_update(&app.env, &app.world, &app.cam, app.dt, app.time);
+        env_update(&app.env, &app.world, &app.cam, app.screenW, app.screenH, app.dt, app.time);
         cam_update(&app.cam, app.screenW, app.screenH, app.dt);
         hud_update(&app.hud, &app);
         app.hud.bootT += app.dt;
@@ -170,13 +172,15 @@ int main(int argc, char **argv) {
             if (frame == 1005) env_trigger_blackout(&app.env, &app.world, &app.cam);
             if (frame == 1100) app.env.crtOn = true;
             if (frame == 1298) { app.env.crtOn = false; env_set_weather(&app.env, WX_CLEAR); env_set_season(&app.env, SE_SUMMER); }
+            if (frame == 1600) env_set_weather(&app.env, WX_ACID);   // blended by shot 1702; baseline 1602
             if (frame >= app.selftestFrames) app.quit = true;
             if (frame % 100 == 2) {
                 // llvmpipe/Xvfb buffer readback needs a settle beat before it
                 // is reliable; harmless on real hardware (selftest mode only)
                 WaitTime(0.12);
-                char name[64];
-                snprintf(name, sizeof(name), "shot_%05ld.png", frame);
+                char name[512];
+                snprintf(name, sizeof(name), "%s/shot_%05ld.png",
+                         app.selftestDir, frame);
                 TakeScreenshot(name);
                 printf("SHOT %s cam=(%.0f,%.0f) zoom=%.2f\n", name,
                        app.cam.x, app.cam.y, app.cam.zoom);
