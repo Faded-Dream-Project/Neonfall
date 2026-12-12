@@ -69,8 +69,15 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
     Vector2 origin = { screenW * 0.5f - cam->x * l->parallax * cam->zoom,
                        screenH * 0.5f - cam->y * l->parallax * cam->zoom };
     f32 zoom = cam->zoom;
-    // by day the far layers wash out toward the sky color
-    f32 day = (1.0f - nf_clampf(env->windows, 0.0f, 1.0f)) * 0.55f;
+    // Aerial perspective: the further away a layer is, the more it takes the
+    // horizon color (stronger at the layer's BASE, like real haze, via a
+    // vertical gradient). Weather fog multiplies the effect per layer.
+    f32 aerial, fogK;
+    if (l->parallax < 0.2f)      { aerial = 0.50f; fogK = 1.00f; }
+    else if (l->parallax < 0.4f) { aerial = 0.34f; fogK = 0.80f; }
+    else                         { aerial = 0.18f; fogK = 0.60f; }
+    f32 haze = aerial * (0.55f + 0.45f * env->fog) + env->fog * fogK * 0.30f;
+    f32 day = (1.0f - nf_clampf(env->windows, 0.0f, 1.0f)) * 0.30f;
 
     for (int i = lo; i < l->count; i++) {
         const SilItem *it = &l->items[i];
@@ -83,13 +90,14 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
         else                          col = (Color){ 27, 20, 52, 255 };
         if (it->corpTint != 255)
             col = nf_lerp_color(col, corps_get(it->corpTint)->secondary, 0.06f);
-        col = nf_lerp_color(col, env->sky[1], day);
+        col = nf_lerp_color(col, env->sky[2], day);
 
         int sx = (int)(origin.x + it->x * zoom);
         int sy = (int)(origin.y + it->y * zoom);
         int sw = (int)(it->w * zoom) + 1;
         int sh = (int)(it->h * zoom) + 1;
-        DrawRectangle(sx, sy, sw, sh, col);
+        Color colBot = nf_lerp_color(col, env->sky[2], nf_clampf(haze, 0.0f, 0.85f));
+        DrawRectangleGradientV(sx, sy, sw, sh, col, colBot);
 
         // mega silhouettes get red aviation beacons
         if (it->kind >= 2) {
@@ -106,6 +114,7 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
             Color winCol = nf_fade((l->parallax < 0.4f) ? (Color){ 120, 140, 190, 255 }
                                                         : (Color){ 150, 170, 210, 255 },
                                    (u8)(nf_clampf(env->windows, 0.0f, 1.0f) * 130.0f));
+            winCol = nf_lerp_color(winCol, env->sky[2], nf_clampf(haze, 0.0f, 0.85f));
             int rows = (int)(it->h / 40.0f);
             int cols = (int)(it->w / 26.0f);
             for (int r = 0; r < rows; r++) {
@@ -123,78 +132,105 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
 }
 
 // ---------------------------------------------------------------------------
-// Foreground layer (parallax 1.35): utility poles with hanging cables, steam
-// vents, close signs. Stateless, culled, dark and sparse.
+// Foreground layer (parallax 1.35): SHORT street furniture only — junction
+// boxes, bollards, cable spools, traffic signs and steam vents. Nothing tall:
+// every element stays within ~150 world px of the street line, so the close
+// layer can never cross the sky or tower over the facades (the v3 "long dark
+// bars" bug was utility poles up to 900 px here; --selftest-layout now
+// enforces the height cap on this layer).
+// tallest prop per cell (world px above the street) — the layout test
+// asserts this stays under NF_FG_MAX_HEIGHT
+f32 render_foreground_prop_height(i32 i) {
+    u32 h = nf_hash_u32((u32)i * 2654435761u);
+    f32 height = 0.0f;
+    switch ((h >> 4) & 3) {
+    case 0: height = 46.0f; break;    // junction box
+    case 1: height = 34.0f; break;    // bollards
+    case 2: height = 120.0f; break;   // traffic sign on a short post
+    default: break;
+    }
+    if (((h >> 3) & 3) == 0) height = nf_maxf(height, 150.0f);  // steam
+    return height;
+}
+
+f32 render_foreground_max_height(void) { return NF_FG_MAX_HEIGHT; }
+
 static void draw_foreground(const CameraState *cam, int screenW, int screenH, f32 time) {
     f32 p = NF_PARALLAX_FOREGROUND;
     WorldRect vis = cam_visible_rect(cam, p, screenW, screenH);
     f32 zoom = cam->zoom;
     Vector2 origin = { screenW * 0.5f - cam->x * p * zoom,
                        screenH * 0.5f - cam->y * p * zoom };
-    f32 baseY = NF_Y_STREET * p + 130.0f;
-    f32 cell = 640.0f;
+    f32 baseY = NF_Y_STREET * p + 4.0f;   // sidewalk surface in layer space
+    f32 cell = 460.0f;
 
-    i32 i0 = (i32)floorf((vis.x - 200.0f) / cell) - 1;
-    i32 i1 = (i32)ceilf((vis.x + vis.w + 200.0f) / cell) + 1;
-    Color pole = { 7, 8, 14, 255 };
-    Color cable = { 10, 11, 18, 230 };
-
-    bool havePrev = false;
-    f32 prevTopX = 0, prevTopY = 0, prevMidX = 0, prevMidY = 0;
+    i32 i0 = (i32)floorf((vis.x - 140.0f) / cell) - 1;
+    i32 i1 = (i32)ceilf((vis.x + vis.w + 140.0f) / cell) + 1;
+    Color metal = { 7, 8, 14, 255 };
+    Color metal2 = { 16, 18, 26, 255 };
 
     for (i32 i = i0; i <= i1; i++) {
         u32 h = nf_hash_u32((u32)i * 2654435761u);
-        f32 x = i * cell + (h & 63) * 6.0f;
-        f32 ph = (0.6f + ((h >> 6) & 15) / 24.0f) * 900.0f;
-        f32 topY = baseY - ph;
+        f32 x = i * cell + (h & 63) * 5.0f;
         f32 sx = origin.x + x * zoom;
-        f32 syTop = origin.y + topY * zoom;
         f32 syBase = origin.y + baseY * zoom;
-        f32 w = 9.0f * zoom;
-        DrawRectangle((int)sx, (int)syTop, (int)w + 1, (int)(syBase - syTop) + 1, pole);
-        DrawRectangle((int)(sx - 16.0f * zoom), (int)(syTop + 14.0f * zoom),
-                      (int)(32.0f * zoom) + 1, (int)(4.0f * zoom) + 1, pole);
 
-        if (havePrev) {
-            for (int s = 0; s <= 6; s++) {
-                f32 t0 = (f32)s / 6.0f, t1 = (f32)(s + 1) / 6.0f;
-                f32 sag0 = sinf(t0 * PI) * 34.0f, sag1 = sinf(t1 * PI) * 34.0f;
-                DrawLine((int)(origin.x + (prevTopX + (x - prevTopX) * t0) * zoom),
-                         (int)(origin.y + (prevTopY + sag0) * zoom),
-                         (int)(origin.x + (prevTopX + (x - prevTopX) * t1) * zoom),
-                         (int)(origin.y + (prevTopY + sag1) * zoom), cable);
-                DrawLine((int)(origin.x + (prevMidX + (x - prevMidX) * t0) * zoom),
-                         (int)(origin.y + (prevMidY + sag0 * 0.7f) * zoom),
-                         (int)(origin.x + (prevMidX + (x - prevMidX) * t1) * zoom),
-                         (int)(origin.y + (prevMidY + sag1 * 0.7f) * zoom), cable);
+        switch ((h >> 4) & 3) {
+        case 0: {  // junction box with hazard stripe + status LED
+            f32 w = 34.0f, hh = 46.0f;
+            DrawRectangle((int)((sx - w * 0.5f) * zoom), (int)(syBase - hh * zoom),
+                          (int)(w * zoom) + 1, (int)(hh * zoom) + 1, metal);
+            DrawRectangle((int)((sx - w * 0.5f) * zoom), (int)(syBase - hh * zoom),
+                          (int)(w * zoom) + 1, (int)(3.0f * zoom) + 1, metal2);
+            bool on = fmodf(time * 0.8f + (h & 15) * 0.3f, 1.6f) < 0.5f;
+            DrawRectangle((int)((sx + 8.0f) * zoom), (int)(syBase - 30.0f * zoom),
+                          3, 3, on ? (Color){ 90, 255, 140, 230 }
+                                   : (Color){ 40, 90, 60, 120 });
+            break;
+        }
+        case 1: {  // bollard pair with worn reflectors
+            for (int k = 0; k < 2; k++) {
+                f32 bx = sx + (k ? 26.0f : -30.0f);
+                DrawRectangle((int)(bx * zoom), (int)(syBase - 34.0f * zoom),
+                              (int)(6.0f * zoom) + 1, (int)(34.0f * zoom) + 1, metal);
+                DrawRectangle((int)(bx * zoom), (int)(syBase - 34.0f * zoom),
+                              (int)(6.0f * zoom) + 1, (int)(4.0f * zoom) + 1,
+                              (Color){ 120, 60, 40, 255 });
             }
+            break;
         }
-        havePrev = true;
-        prevTopX = x; prevTopY = topY;
-        prevMidX = x; prevMidY = topY + 16.0f;
-
-        // hanging corp-colored sign on some poles
-        if (((h >> 10) & 7) == 0) {
-            Color neon = corps_get((h >> 13) % NF_CORP_COUNT)->primary;
-            f32 sw = 70.0f * zoom, sh = 22.0f * zoom;
-            f32 bx = sx - sw * 0.25f, by = syTop + 60.0f * zoom;
-            DrawRectangle((int)bx, (int)by, (int)sw + 1, (int)sh + 1, pole);
-            DrawRectangle((int)bx, (int)by, (int)sw + 1, (int)sh + 1,
-                          nf_fade(neon, (u8)(46 * (0.6f + 0.4f * sinf(time * 2.1f + (h & 31))))));
-            DrawLine((int)sx, (int)syTop, (int)(bx + sw * 0.5f), (int)by, pole);
+        case 2: {  // cable spool + a small traffic sign on a short post
+            DrawRectangle((int)((sx - 14.0f) * zoom), (int)(syBase - 40.0f * zoom),
+                          (int)(28.0f * zoom) + 1, (int)(40.0f * zoom) + 1, metal2);
+            DrawLine((int)((sx - 10.0f) * zoom), (int)(syBase - 40.0f * zoom),
+                    (int)((sx - 10.0f) * zoom), (int)syBase, metal);
+            DrawLine((int)((sx + 10.0f) * zoom), (int)(syBase - 40.0f * zoom),
+                    (int)((sx + 10.0f) * zoom), (int)syBase, metal);
+            DrawRectangle((int)((sx + 30.0f) * zoom), (int)(syBase - 96.0f * zoom),
+                          (int)(3.0f * zoom) + 1, (int)(96.0f * zoom) + 1, metal);
+            DrawRectangle((int)((sx + 24.0f) * zoom), (int)(syBase - 120.0f * zoom),
+                          (int)(16.0f * zoom) + 1, (int)(24.0f * zoom) + 1,
+                          (Color){ 20, 40, 60, 255 });
+            DrawRectangleLines((int)((sx + 24.0f) * zoom), (int)(syBase - 120.0f * zoom),
+                               (int)(16.0f * zoom) + 1, (int)(24.0f * zoom) + 1,
+                               (Color){ 90, 200, 255, 140 });
+            break;
+        }
+        default:
+            break;
         }
 
-        // steam vents near the ground
+        // steam vents near the ground (kept from the old layer, shorter rise)
         if (((h >> 3) & 3) == 0) {
-            f32 vx = x + 320.0f + ((h >> 16) & 63);
+            f32 vx = x + 220.0f + ((h >> 16) & 63);
             for (int s = 0; s < 3; s++) {
                 f32 phase = time * 0.35f + ((h >> 19) & 15) * 0.21f + s * 0.33f;
                 f32 fr = fmodf(phase, 1.0f);
-                f32 vy = baseY - 20.0f - fr * 150.0f;
+                f32 vy = baseY - 20.0f - fr * 130.0f;
                 u8 a = (u8)(36 * (1.0f - fr));
                 DrawCircle((int)(origin.x + (vx + sinf(phase * 5.0f + s) * 9.0f) * zoom),
                            (int)(origin.y + vy * zoom),
-                           (6.0f + fr * 15.0f) * zoom,
+                           (6.0f + fr * 13.0f) * zoom,
                            nf_fade((Color){ 170, 180, 200, 255 }, a));
             }
         }
@@ -213,11 +249,16 @@ static void render_scene(App *app) {
     draw_sil_layer(&app->world.skyline, &app->cam, &app->env, app->screenW, app->screenH, false, app->time);
     draw_sil_layer(&app->world.distant, &app->cam, &app->env, app->screenW, app->screenH, true, app->time);
     draw_sil_layer(&app->world.mid, &app->cam, &app->env, app->screenW, app->screenH, true, app->time);
+    // HUD panel rects: ads under them fade out instead of being half-hidden
+    Rectangle hudPanels[8];
+    int hudPanelCount = hud_panel_rects(app, hudPanels, 8);
+
     blimps_draw(app->bills, &app->cam, app->screenW, app->screenH, app->time, &app->env);
     ground_draw_back(&app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
     buildings_draw(&app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
     roads_draw(&app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
-    billboards_draw(app->bills, &app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
+    billboards_draw(app->bills, &app->world, &app->cam, app->screenW, app->screenH,
+                    app->time, &app->env, hudPanels, hudPanelCount);
     traffic_draw(app->traffic, &app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
     people_draw(app->people, &app->world, &app->cam, app->screenW, app->screenH, app->time, 1.0f);
     draw_foreground(&app->cam, app->screenW, app->screenH, app->time);

@@ -18,26 +18,64 @@ typedef struct View {
 static inline f32 vx(const View *v, f32 x) { return v->origin.x + x * v->zoom; }
 static inline f32 vy(const View *v, f32 y) { return v->origin.y + y * v->zoom; }
 
+// --- shared pillar geometry (also used by --selftest-layout) ----------------
+f32 roads_pillar_x(i32 idx) {
+    return idx * 240.0f + (nf_hash_u32((u32)idx * 2246822519u) & 31) * 0.5f;
+}
+
+void roads_pillar_geom(i32 idx, f32 deckY, f32 deckThick, PillarGeom *out) {
+    out->x = roads_pillar_x(idx) - 13.0f;   // 26 px thick concrete column
+    out->y = deckY + deckThick;             // starts at the deck underside
+    out->h = NF_Y_BUILD_BASE - out->y;      // ends exactly on the ground line
+    out->w = 26.0f;
+    out->capW = 42.0f;                      // capital under the deck
+    out->capH = 10.0f;
+    out->baseW = 44.0f;                     // plinth at the ground
+    out->baseH = 24.0f;
+}
+
+i32 roads_pillar_first(f32 x0) {
+    return (i32)floorf(x0 / 240.0f) - 1;
+}
+
+f32 roads_lamp_x(i32 idx) {
+    return idx * 300.0f + 90.0f;
+}
+
 // one elevated deck: surface, rails, lane markings, pillars, cross bracing
 static void draw_highway(const View *v, WorldRect vis, f32 y, f32 thick,
                          f32 time, Color deck, Color rail,
                          const World *w, const Env *env) {
     f32 x0 = vis.x - 60.0f, x1 = vis.x + vis.w + 60.0f;
     f32 z = v->zoom;
+    Color concrete = { 34, 36, 50, 255 };
 
-    // pillars down to the ground, every 240px
-    i32 p0 = (i32)floorf(x0 / 240.0f) - 1;
+    // pillars down to the ground, every 240px (shared geometry)
+    i32 p0 = roads_pillar_first(x0);
     i32 p1 = (i32)ceilf(x1 / 240.0f) + 1;
     for (i32 p = p0; p <= p1; p++) {
-        f32 px = p * 240.0f + (nf_hash_u32((u32)p * 2246822519u) & 31) * 0.5f;
-        if (px < x0 || px > x1) continue;
-        DrawRectangle((int)vx(v, px), (int)vy(v, y + thick),
-                      (int)(20 * z + 0.5f),
-                      (int)((NF_Y_BUILD_BASE - y - thick) * z + 0.5f),
-                      (Color){ 34, 36, 50, 255 });
+        PillarGeom pg;
+        roads_pillar_geom(p, y, thick, &pg);
+        if (pg.x + pg.w < x0 || pg.x > x1) continue;
+        // column
+        DrawRectangle((int)vx(v, pg.x), (int)vy(v, pg.y),
+                      (int)(pg.w * z + 0.5f), (int)(pg.h * z + 0.5f), concrete);
+        // capital under the deck
+        DrawRectangle((int)vx(v, pg.x + (pg.w - pg.capW) * 0.5f),
+                      (int)vy(v, pg.y), (int)(pg.capW * z + 0.5f),
+                      (int)(pg.capH * z + 0.5f), (Color){ 42, 45, 60, 255 });
+        // plinth at the ground
+        DrawRectangle((int)vx(v, pg.x + (pg.w - pg.baseW) * 0.5f),
+                      (int)vy(v, pg.y + pg.h - pg.baseH),
+                      (int)(pg.baseW * z + 0.5f), (int)(pg.baseH * z + 0.5f),
+                      (Color){ 38, 40, 54, 255 });
+        // face highlight for volume
+        DrawRectangle((int)vx(v, pg.x + 2.0f), (int)vy(v, pg.y),
+                      (int)(3.0f * z + 0.5f), (int)(pg.h * z + 0.5f),
+                      (Color){ 46, 49, 66, 255 });
         // cross brace
-        DrawLine((int)vx(v, px - 14), (int)vy(v, y + thick + 190),
-                 (int)vx(v, px + 34), (int)vy(v, y + thick + 60),
+        DrawLine((int)vx(v, pg.x - 8.0f), (int)vy(v, pg.y + 190.0f),
+                 (int)vx(v, pg.x + pg.w + 6.0f), (int)vy(v, pg.y + 60.0f),
                  (Color){ 40, 42, 58, 255 });
     }
 

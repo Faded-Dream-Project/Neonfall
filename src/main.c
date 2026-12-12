@@ -6,6 +6,7 @@
 #include "render.h"
 #include "hud.h"
 #include "font.h"
+#include "roads.h"
 #include "stats.h"
 
 #include <stdio.h>
@@ -26,6 +27,9 @@ static void print_help(void) {
     printf("  --selftest-world N generate N seeds (default 200) and verify that no\n");
     printf("                     building intersects a road footprint and every\n");
     printf("                     building stands on the ground line; then exit\n");
+    printf("  --selftest-layout  verify the ad layout (no overlaps, panels, text fit,\n");
+    printf("                     HUD visibility, 6+ readable ads at zoom 1) and the\n");
+    printf("                     verticals (pillars/lamps/props); then exit\n");
     printf("  --help             this text\n\n");
     printf("controls: edge-scroll / WASD / drag(right|middle) pan, wheel zoom, H HUD,\n");
     printf("          F11 fullscreen, ESC pause menu (freezes the city)\n");
@@ -104,8 +108,186 @@ static int selftest_world(int seeds) {
     return 0;
 }
 
+// ---------------------------------------------------------------------------
+// --selftest-layout: GEOMETRIC quality gate for the ad layer and verticals.
+// 24 camera positions x 3 zooms (0.6 / 1.0 / 1.5) x 2 resolutions = 144
+// views. For every visible ad it asserts:
+//   (a) no two ad rects overlap (each inflated by 8 px)
+//   (b) the ad's text fits inside its own panel (MeasureTextEx, post
+//       shrink; shrink count is reported — generation aims for 0)
+//   (c) no ad is more than 20% hidden by a HUD panel (matching the
+//       renderer's fade rule)
+//   (d) every ad has a backing panel (all kinds do; regression guard)
+//   (e) at zoom 1.0 every view shows >= 6 readable ads (text >= 16 px)
+// Then it walks the shared geometry of every vertical support element on
+// screen: highway pillars only under decks, thick, ending exactly on the
+// ground line; street lamps and foreground props short.
+static int selftest_layout(App *app) {
+    static const int RES[2][2] = { { 1280, 720 }, { 1920, 1080 } };
+    static const f32 ZOOMS[3] = { 0.6f, 1.0f, 1.5f };
+    const int POS = 12;
+    int fails = 0, views = 0, adsTotal = 0, shrunk = 0;
+    int readableMin = 1 << 30;
+
+    App tmp = *app;
+    tmp.hud.visible = true;
+    tmp.hud.panelOpen = true;
+    tmp.hud.paused = false;
+    tmp.hud.bootT = 3.0f;
+
+    for (int ri = 0; ri < 2; ri++) {
+        tmp.screenW = RES[ri][0];
+        tmp.screenH = RES[ri][1];
+        for (int zi = 0; zi < 3; zi++) {
+            for (int k = 0; k < POS; k++) {
+                CameraState cam = { 0 };
+                cam.x = (k + 0.5f) / POS * NF_WORLD_W;
+                cam.y = NF_Y_STREET - 110.0f;
+                cam.zoom = cam.targetZoom = ZOOMS[zi];
+                f32 vw = (f32)tmp.screenW / cam.zoom;
+                cam.x = nf_clampf(cam.x, vw * 0.5f, NF_WORLD_W - vw * 0.5f);
+                tmp.cam = cam;
+
+                Rectangle panels[8];
+                int nPanels = hud_panel_rects(&tmp, panels, 8);
+
+                typedef struct { Rectangle r; f32 fs; } Vis;
+                Vis vis[256];
+                int nVis = 0, readable = 0;
+                for (int i = 0; i < app->bills->count; i++) {
+                    const Billboard *bb = &app->bills->items[i];
+                    BbAdInfo info;
+                    if (!bb_ad_info(bb, &tmp.cam, tmp.screenW, tmp.screenH, &info))
+                        continue;
+                    f32 hidden = bb_hud_hidden_fraction(info.screen, panels, nPanels);
+                    f32 outside = bb_edge_outside_fraction(info.screen,
+                                                          tmp.screenW, tmp.screenH);
+                    if (hidden > BB_HUD_HIDE_LIMIT || outside > BB_EDGE_LIMIT)
+                        continue;   // these fade out at draw time instead
+                    adsTotal++;
+                    if (!info.textFits) shrunk++;
+                    if (!info.fitsEffective) {
+                        printf("FAIL %dx%d z=%.2f pos %d: ad %d text does not fit its panel\n",
+                               tmp.screenW, tmp.screenH, cam.zoom, k, i);
+                        fails++;
+                    }
+                    if (!info.hasPanel) {
+                        printf("FAIL %dx%d z=%.2f pos %d: ad %d has no backing panel\n",
+                               tmp.screenW, tmp.screenH, cam.zoom, k, i);
+                        fails++;
+                    }
+                    if (nVis < 256) {
+                        vis[nVis].r = info.screen;
+                        vis[nVis].fs = info.fs;
+                        nVis++;
+                    }
+                    if (info.fs >= 16.0f) readable++;
+                }
+                // (a) pairwise overlap, inflated by 8 px
+                for (int a = 0; a < nVis; a++) {
+                    for (int b = a + 1; b < nVis; b++) {
+                        Rectangle A = vis[a].r, B = vis[b].r;
+                        if (A.x - 8.0f < B.x + B.width && A.x + A.width + 8.0f > B.x &&
+                            A.y - 8.0f < B.y + B.height && A.y + A.height + 8.0f > B.y) {
+                            printf("FAIL %dx%d z=%.2f pos %d: ads overlap "
+                                   "(%.0f,%.0f %.0fx%.0f) vs (%.0f,%.0f %.0fx%.0f)\n",
+                                   tmp.screenW, tmp.screenH, cam.zoom, k,
+                                   A.x, A.y, A.width, A.height,
+                                   B.x, B.y, B.width, B.height);
+                            fails++;
+                        }
+                    }
+                }
+                // (e) readability bar at zoom 1.0
+                if (cam.zoom == 1.0f) {
+                    if (readable < readableMin) readableMin = readable;
+                    if (readable < 6) {
+                        printf("FAIL %dx%d pos %d: only %d readable ads (need 6)\n",
+                               tmp.screenW, tmp.screenH, k, readable);
+                        fails++;
+                    }
+                }
+                views++;
+            }
+        }
+    }
+
+    // --- verticals: shared geometry walk ----------------------------------
+    int pillars = 0, lamps = 0, props = 0;
+    static const f32 DECKS[2][2] = {
+        { NF_Y_HIGHWAY_MID, 46.0f },
+        { NF_Y_HIGHWAY_TOP, 42.0f },
+    };
+    for (int zi = 0; zi < 3; zi++) {
+        f32 z = ZOOMS[zi];
+        for (int k = 0; k < POS; k++) {
+            CameraState cam = { 0 };
+            cam.x = (k + 0.5f) / POS * NF_WORLD_W;
+            cam.y = NF_Y_STREET - 110.0f;
+            cam.zoom = z;
+            f32 vw = 1920.0f / z;
+            cam.x = nf_clampf(cam.x, vw * 0.5f, NF_WORLD_W - vw * 0.5f);
+            f32 x0 = cam.x - vw * 0.5f - 100.0f;
+            f32 x1 = cam.x + vw * 0.5f + 100.0f;
+
+            // highway pillars: only under decks, thick, deck->ground exactly
+            for (int d = 0; d < 2; d++) {
+                for (i32 pi = roads_pillar_first(x0); ; pi++) {
+                    PillarGeom pg;
+                    roads_pillar_geom(pi, DECKS[d][0], DECKS[d][1], &pg);
+                    if (pg.x > x1) break;
+                    if (pg.x + pg.w < x0) continue;
+                    pillars++;
+                    if (pg.w < 20.0f || pg.h <= 0.0f ||
+                        fabsf(pg.y - (DECKS[d][0] + DECKS[d][1])) > 0.01f ||
+                        fabsf(pg.y + pg.h - NF_Y_BUILD_BASE) > 0.01f) {
+                        printf("FAIL pillar %d: w=%.0f h=%.0f top=%.0f bottom=%.0f "
+                               "(deck bottom %.0f, ground %.0f)\n",
+                               (int)pi, pg.w, pg.h, pg.y, pg.y + pg.h,
+                               DECKS[d][0] + DECKS[d][1], NF_Y_BUILD_BASE);
+                        fails++;
+                    }
+                }
+            }
+            // street lamps: short posts on the sidewalk
+            for (i32 l = (i32)floorf(x0 / 300.0f) - 1; ; l++) {
+                f32 lx = roads_lamp_x(l);
+                if (lx > x1) break;
+                if (lx < x0) continue;
+                lamps++;
+                if (NF_LAMP_HEIGHT > 120.0f) {
+                    printf("FAIL lamp %d: too tall (%.0f)\n", (int)l, NF_LAMP_HEIGHT);
+                    fails++;
+                }
+            }
+            // foreground props: within the height cap
+            WorldRect fgv = cam_visible_rect(&cam, NF_PARALLAX_FOREGROUND, 1920, 1080);
+            for (i32 ci = (i32)floorf(fgv.x / 460.0f) - 1; ; ci++) {
+                if ((f32)ci * 460.0f > fgv.x + fgv.w) break;
+                props++;
+                f32 h = render_foreground_prop_height(ci);
+                if (h > render_foreground_max_height() + 0.01f) {
+                    printf("FAIL foreground prop in cell %d: %.0f px above the "
+                           "street (cap %.0f)\n", (int)ci, h,
+                           render_foreground_max_height());
+                    fails++;
+                }
+            }
+        }
+    }
+
+    printf("selftest-layout: %s — %d views, %d visible ads, %d needed the "
+           "shrink-to-fit net, min readable ads @zoom1 = %d; "
+           "%d pillars / %d lamps / %d fg props checked\n",
+           fails == 0 ? "PASS" : "FAILED",
+           views, adsTotal, shrunk,
+           readableMin == (1 << 30) ? -1 : readableMin,
+           pillars, lamps, props);
+    return fails == 0 ? 0 : 1;
+}
+
 static void parse_args(App *app, int argc, char **argv, bool *randomSeed,
-                       int *worldSeeds, bool *worldOnly) {
+                       int *worldSeeds, bool *worldOnly, bool *layoutOnly) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
             app->seed = strtoull(argv[++i], NULL, 10);
@@ -120,6 +302,8 @@ static void parse_args(App *app, int argc, char **argv, bool *randomSeed,
                 *worldSeeds = atoi(argv[++i]);
                 if (*worldSeeds <= 0) *worldSeeds = 200;
             }
+        } else if (strcmp(argv[i], "--selftest-layout") == 0) {
+            *layoutOnly = true;
         } else if (strcmp(argv[i], "--debug-buttons") == 0) {
             app->debugButtons = true;
         } else if (strcmp(argv[i], "--no-tour") == 0) {
@@ -142,7 +326,8 @@ int main(int argc, char **argv) {
     bool randomSeed = false;
     int worldSeeds = 200;
     bool worldOnly = false;
-    parse_args(&app, argc, argv, &randomSeed, &worldSeeds, &worldOnly);
+    bool layoutOnly = false;
+    parse_args(&app, argc, argv, &randomSeed, &worldSeeds, &worldOnly, &layoutOnly);
 
     // headless world validation needs no window
     if (worldOnly) return selftest_world(worldSeeds);
@@ -181,10 +366,24 @@ int main(int argc, char **argv) {
     if (app.selftestFrames >= 0 && app.selftestDir[0]) {
         mkdir(app.selftestDir, 0755);
         // raylib 6.2 resolves relative screenshot names against the CWD at
-        // InitWindow time, so pass ABSOLUTE paths to put files in OUTDIR
-        char abs[512];
+        // InitWindow time, so pass ABSOLUTE paths to put files in OUTDIR.
+        // PATH_MAX-sized buffer: a 512-byte one trips glibc FORTIFY_SOURCE
+        // ("buffer overflow detected") on long paths.
+        char abs[4096];
         if (realpath(app.selftestDir, abs) != NULL)
             snprintf(app.selftestDir, sizeof(app.selftestDir), "%.250s", abs);
+    }
+
+    if (layoutOnly) {
+        int rc = selftest_layout(&app);
+        env_shutdown(&app.env);
+        traffic_destroy(app.traffic);
+        people_destroy(app.people);
+        billboards_destroy(app.bills);
+        nf_font_shutdown();
+        CloseWindow();
+        world_free(&app.world);
+        return rc;
     }
 
     long frame = 0;

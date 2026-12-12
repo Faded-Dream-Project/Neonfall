@@ -78,6 +78,20 @@ $(RAYLIB_LIB): $(RAYLIB_DIR)/Makefile
 	    CUSTOM_CFLAGS="$(SYSROOT_INC)"
 endif
 
+# CI-style test suite. The world selftest is pure CPU; the layout selftest
+# and the shot analyzers need a GL context, so run the whole thing inside a
+# virtual display:  xvfb-run -a -s "-screen 0 1920x1080x24" make check
+check: $(BIN)
+	@./$(BIN) --selftest-world
+	@if [ -n "$$DISPLAY" ]; then \
+	    ./$(BIN) --selftest-layout && \
+	    rm -rf /tmp/nfcheck && ./$(BIN) --selftest 402 /tmp/nfcheck >/dev/null 2>&1 && \
+	    python3 tests/scripts/analyze_ground.py /tmp/nfcheck/*.png && \
+	    python3 tests/scripts/check_shot.py /tmp/nfcheck/shot_00002.png hud street; \
+	else \
+	    echo "DISPLAY not set — skipping the layout selftest and shot analyzers"; \
+	fi
+
 run: $(BIN)
 	./$(BIN)
 
@@ -90,7 +104,7 @@ clean:
 distclean: clean
 	rm -rf .deps third_party/sysroot third_party/debs third_party/tools
 
-.PHONY: all run tools clean distclean
+.PHONY: all run check tools clean distclean
 
 # --- debug tools (not part of the app) ---------------------------------------
 TOOL_LIBS = $(filter-out src/main.o,$(OBJ))

@@ -61,7 +61,8 @@ static void draw_windows(const Building *b, const Tier *t, const District *d,
                       nf_fade(d->windowTint, (u8)(24.0f * env->windows * dl)));
         return;
     }
-    f32 cell = NF_BLDG_WINDOW_CELL;
+    // per-building cell size gives the facades rhythm variety
+    f32 cell = 12.0f + 5.0f * bhash01(b->seed, 555u);
     int cols = (int)(t->w / cell);
     int rows = (int)(t->h / cell);
     if (cols < 1 || rows < 1) return;
@@ -84,14 +85,17 @@ static void draw_windows(const Building *b, const Tier *t, const District *d,
                     lit = lit && (fmodf(ph, 1.6f) < 0.18f);
                 }
             }
+            // "band window" floors: some rows are full-height glass strips
+            bool bandRow = ((bhash(b->seed, (u32)r) >> 9) & 7u) == 3u;
             if (lit && !run) { run = true; runStart = c; }
             if (!lit && run) {
                 run = false;
                 f32 wx = t->x + padX + runStart * cell + cell * 0.18f;
                 f32 ww = (c - runStart) * cell - cell * 0.36f;
                 f32 wy = t->y + padY + r * cell + cell * 0.22f;
+                f32 wh = bandRow ? cell * 0.82f : cell * 0.56f;
                 DrawRectangle((int)vx(v, wx), (int)vy(v, wy),
-                              (int)(ww * zoom), (int)(cell * 0.56f * zoom),
+                              (int)(ww * zoom), (int)(wh * zoom),
                               nf_fade(tint, alpha));
             }
         }
@@ -227,15 +231,52 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
         Tier tiers[3];
         int nTiers = build_tiers(b, tiers, 3);
         if (nTiers == 0) continue;
+        // Aerial perspective: each building takes a little of the horizon
+        // color, a different amount per building so the row reads as
+        // staggered depths instead of one flat slab wall. Fog raises it.
+        f32 bHaze = 0.05f + bhash01(b->seed, 999u) * 0.12f + env->fog * 0.30f;
+        Color fac0 = nf_lerp_color(d->facade[0], env->sky[2], bHaze);
+        Color fac2 = nf_lerp_color(d->facade[2], env->sky[2], bHaze * 1.2f);
         // facade: each tier a vertical gradient of the district tones
         for (int t = 0; t < nTiers; t++) {
             DrawRectangleGradientV((int)vx(v, tiers[t].x), (int)vy(v, tiers[t].y),
                                    (int)(tiers[t].w * zoom), (int)(tiers[t].h * zoom),
-                                   d->facade[0], d->facade[2]);
+                                   fac0, fac2);
             // darker side edge for depth
             DrawRectangle((int)vx(v, tiers[t].x + tiers[t].w - 4.0f),
                           (int)vy(v, tiers[t].y), (int)(4 * zoom + 0.5f),
                           (int)(tiers[t].h * zoom), nf_fade(BLACK, 90));
+        }
+        // facade relief: vertical fins ...
+        if (zoom >= 0.5f && b->w >= 120.0f) {
+            Color finCol = nf_lerp_color(d->facade[1],
+                                         (Color){ 210, 220, 235, 255 }, 0.10f);
+            int fins = 1 + (int)(bhash01(b->seed, 313u) * 3.0f);
+            for (int f = 0; f < fins; f++) {
+                f32 fx = b->x + b->w * (0.18f + 0.64f * bhash01(b->seed, 414u + (u32)f * 7u));
+                DrawRectangle((int)vx(v, fx), (int)vy(v, tiers[0].y),
+                              (int)(4.0f * zoom + 0.5f),
+                              (int)(tiers[0].h * zoom),
+                              nf_fade(finCol, 120));
+            }
+            // ... and floor ledges every ~90px (a subtle horizontal rhythm)
+            Color ledgeCol = nf_fade(BLACK, 70);
+            for (int t = 0; t < nTiers; t++) {
+                for (f32 ly = tiers[t].y + 90.0f;
+                     ly < tiers[t].y + tiers[t].h - 24.0f; ly += 90.0f) {
+                    DrawRectangle((int)vx(v, tiers[t].x + 2.0f), (int)vy(v, ly),
+                                  (int)((tiers[t].w - 4.0f) * zoom),
+                                  (int)(2.0f * zoom + 0.5f), ledgeCol);
+                }
+            }
+        }
+        // storefront glow: a lit shopfront band just above the street
+        {
+            f32 sfY = NF_Y_BUILD_BASE - 205.0f;
+            f32 sdl = env->districtLight[b->district];
+            DrawRectangle((int)vx(v, b->x + 5.0f), (int)vy(v, sfY),
+                          (int)((b->w - 10.0f) * zoom), (int)(62.0f * zoom + 0.5f),
+                          nf_fade(d->windowTint, (u8)(34.0f * env->windows * sdl)));
         }
         // foundation: plinth from the base line into the soil. The street
         // structure draws over the upper part, so only the section below the

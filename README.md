@@ -37,6 +37,7 @@ library automatically (first build only). A compile-time guard in
 ./neonfall --random         # pick a fresh random seed for this launch
 ./neonfall --selftest F D   # dev: run F frames, screenshot every 100 into D
 ./neonfall --selftest-world N  # dev: verify N seeds (building/road guarantees), then exit
+./neonfall --selftest-layout  # dev: verify the ad layout + verticals (see Testing), then exit
 ./neonfall --help
 ```
 
@@ -148,6 +149,32 @@ tests/           worlddump / repro / logotest + scripts/ (Xvfb test rig)
 All state lives in one `App` struct passed by pointer; no globals; nothing
 allocated per frame; every layer culled against the camera view. The world
 reproduces exactly from `--seed`.
+
+## Testing (CI-style)
+
+Run everything headless in a virtual display:
+
+```sh
+xvfb-run -a -s "-screen 0 1920x1080x24" make check
+```
+
+`make check` runs the world selftest (200 seeds, road/ground guarantees,
+determinism) and, when a display is present, the layout selftest plus a short
+screenshot tour with the pixel analyzers. The individual pieces:
+
+| Test | What it verifies |
+| --- | --- |
+| `./neonfall --selftest-world 200` | no building intersects a road footprint, every building stands on the ground line, generation is deterministic |
+| `./neonfall --selftest-layout` | the ad layer is geometrically sound: 72 views (1280x720 + 1920x1080, zooms 0.6/1.0/1.5, 12 positions each) assert that **no two ads overlap** (inflated 8 px), every ad's text **fits its own panel** (pixel-measured), every ad has a **backing panel + border**, no ad is more than **20% hidden by a HUD panel**, and every zoom-1.0 view shows **6+ readable ads** (text >= 16 px). It also walks every vertical support on screen: highway pillars only under decks, thick concrete, ending exactly on the ground; street lamps and foreground props short |
+| `./neonfall --selftest F D` | screenshot tour (12 districts, environment changes, blackouts) |
+| `python3 tests/scripts/itest_p1.py` | every HUD and pause-menu button via REAL injected mouse events (xdotool), 23 checks |
+| `python3 tests/scripts/itest_p2.py` | readable-ad count at four real minimap-clicked camera positions at 1080p zoom 1.0 (bar: >= 6) |
+| `bash tests/scripts/itest_hud.sh` + `analyze_hud.py` | ESC pause overlay, H hide, B blackout via injected keys |
+
+The ad-rendering rules behind `--selftest-layout` (backing panels with neon
+borders, vertically separated sign bands, a per-facade slot allocator, pixel
+based ad-line picking, smooth fade-out under HUD panels / at screen edges)
+live in `src/billboards.c`; the sign bands are defined in `src/config.h`.
 
 ## Verification & known limitations
 

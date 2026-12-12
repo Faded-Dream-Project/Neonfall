@@ -9,7 +9,12 @@ struct App;
 
 #include "util.h"
 
-#define NF_HUD_MAX_BUTTONS 24
+#define NF_HUD_MAX_BUTTONS 32
+
+// Rects of the HUD panels that can hide world content. The renderer fades
+// out ads under them and --selftest-layout asserts against them, so this
+// must stay in sync with what hud_draw actually paints.
+int hud_panel_rects(const struct App *app, Rectangle *out, int max);
 
 typedef enum {
     HUD_ACT_NONE = 0,

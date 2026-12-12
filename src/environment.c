@@ -383,15 +383,17 @@ void env_cycle_tod(Env *e) {
 // ---------------------------------------------------------------------------
 // Screen-space overlays (drawn after the world, before the HUD).
 void env_draw_overlays(const Env *e, int screenW, int screenH, f32 time) {
-    // fog/smog first, so the precipitation is drawn on top and stays visible
+    // fog/smog: thin bands that concentrate toward the street (depth), NOT a
+    // uniform grey wash — aerial perspective in the layers does the work now
     if (e->fog > 0.02f) {
-        Color fc = nf_fade(e->tint, (u8)(70 * e->fog));
+        Color fc = nf_fade(e->tint, (u8)(58 * e->fog));
         for (int i = 0; i < 4; i++) {
-            f32 bandY = screenH * (0.42f + i * 0.14f);
-            DrawRectangle(0, (int)bandY, screenW, screenH / 8 + 1, nf_fade(fc, (u8)(60 - i * 10)));
+            f32 bandY = screenH * (0.52f + i * 0.12f);
+            DrawRectangle(0, (int)bandY, screenW, screenH / 9 + 1,
+                          nf_fade(fc, (u8)(46 - i * 8)));
         }
         DrawRectangle(0, 0, screenW, screenH,
-                      nf_fade(e->tint, (u8)(26 * e->fog)));
+                      nf_fade(e->tint, (u8)(14 * e->fog)));
     } else if (e->tint.a > 0) {
         DrawRectangle(0, 0, screenW, screenH, e->tint);
     }

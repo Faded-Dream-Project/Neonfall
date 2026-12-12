@@ -1,7 +1,7 @@
 # Neonfall — status & notes
 
 **Repository: https://github.com/Faded-Dream-Project/Neonfall (branch
-`main`).** All milestones are complete and pushed.
+`main`).** Milestones 1-8 and v2 Phases 1-2 are complete and pushed.
 
 | Milestone | Status |
 | --- | --- |
@@ -15,24 +15,44 @@
 | M6 environment | done: tod/weather/season tables with smooth blends, auto-cycle, particles, blackout, glow + CRT toggles |
 | M7 HUD | done: readouts, ticker, minimap, toggle panel, boot, pause menu, H hide |
 | M8 polish/soak/README | done: short soak + ASan leak check (clean), README rewritten |
+| v2 P1 foundations | done: ground cross-section, road-first + selftest-world, fixed seed, real pause, clickable HUD, embedded font |
+| v2 P2 billboards | done: 92 ad lines, all formats, itest_p2 9-14 readable ads |
+| v3 Phase A "fix what is wrong" | done, see below |
 
-## Verification summary
+## v3 Phase A (fix what the owner saw) — done
 
-- `make` builds with **zero warnings** (`-Wall -Wextra`) against
-  **raylib 6.2** (auto-cloned into `.deps/raylib`; system raylib used when
-  >= 6.2 via pkg-config; guard in `src/config.h`).
-- Headless tour (`--selftest`): all 12 districts render; env-tour analyzer
-  `tests/scripts/analyze_env.py` 7/7 (blackout + recovery, CRT scanlines,
-  rain haze); HUD interaction analyzer `analyze_hud.py` 4/4 (pause overlay,
-  H-hide, ESC does not quit).
-- Leak check: ASan/LSan over 600 frames — **zero leaks in Neonfall code**
-  (the ~100 KB LSan reports are Mesa GLX driver-internal allocations).
-- Sandbox perf (software GL, llvmpipe): ~21 fps at 1280x720 — CPU-limited;
-  the scene is batched 2D rectangles + one optional post pass and is
-  trivially fast on real GPUs (target: 60 fps @1080p on an i5-8400 +
-  GTX 1050 Ti). The **full 30-minute soak on real hardware is the one
-  remaining item for the user to run** (`./neonfall --seed N` and leave it
-  panning; or `--selftest 108000 OUTDIR` headless).
+Ad layer reworked end-to-end on strict GEOMETRIC rules (pixel statistics are
+not acceptable evidence — the owner disagreed with the last report):
+- **No ad overlaps**: per-facade slot allocator (20px spacing, inset facade
+  rect) + fixed vertical sign bands in config.h (facade / lamp flags +
+  posters / awning strips / shop signs, 16px+ buffers). Street signs no
+  longer go through the facade allocator (the old code drifted them left on
+  short buildings — that WAS the text-on-text overlap).
+- **Backing panels everywhere**: every kind (holo-ads included) draws an
+  opaque/semi-opaque panel with a neon border and padding; text is pixel
+  picked at generation (`ad_for_px`) and shrink-to-fit is only a net.
+- **Ads fade out** when >20% hidden by HUD panels or >35% off-screen
+  (hud_panel_rects in hud.c shares the exact panel geometry).
+- **--selftest-layout** (new): 72 views (2 resolutions x 3 zooms x 12
+  positions) assert no overlap (8px inflation), text fits the panel,
+  HUD-hidden <= 20%, panels exist, 6+ readable ads at zoom 1.0 everywhere
+  (min observed: 6; itest_p2 at real positions: 14-15). Also walks every
+  vertical support: pillars only under decks, thick concrete with capital +
+  plinth, ending exactly on the ground; lamps short; foreground props under
+  NF_FG_MAX_HEIGHT (150px).
+- **The tall dark vertical bars**: they were the foreground utility poles
+  (up to 900px at parallax 1.35 crossing the sky). The layer is now short
+  street furniture only (junction boxes, bollards, spools, short signs,
+  steam vents), capped at 150px.
+- **Depth**: aerial perspective — silhouette layers take the horizon color
+  by distance with a vertical gradient (haze stronger at their base), a
+  per-building haze factor, reduced flat day washout (0.55 -> 0.30), fog
+  bands concentrated toward the street and the flat full-screen haze
+  quartered. Facades got relief: floor ledges, vertical fins, band windows,
+  varied window cells, storefront glow strips.
+- **realpath() FORTIFY overflow fixed** (char abs[4096]; verified with a
+  227-char path). `make check` added (xvfb-run recipe in README) and a
+  Testing section documents every suite.
 
 ## v2 Phase 2 (billboards) — done
 
@@ -53,19 +73,26 @@ positions; the two positions that straddle road landing pads still dip to
 The selftest SHOT log now includes ads16 (readable-ad count) as ground
 truth.
 
-## v2 Phase 3 (five sceneries) — NOT STARTED
+## v3 Phases B (sci-fi sky) + C (five sceneries) — NOT STARTED
 
-Everything below remains to do: data-driven scenery system (sky, celestial
-objects, megastructures, building palette, ground palette, ambient FX,
-vehicle/ad style, all deterministic from the seed), the five themes
-(NEON MEGACITY / ORBITAL SKY CITY / TOXIC FOUNDRY / CRYO ARCOLOGY /
-SUNKEN HARBOR), HUD buttons + keys 1-5 (this REMAPS the current 1-5 tod
-keys — move tod/weather/season to other keys, e.g. T/Y/U cycles), per-
-scenery sky caching in RenderTextures, per-scenery selftests + soaks
-(10,800 frames each) and draw-call budgets. Also remaining from the task
-text: per-frame draw-call reporting (rlgl exposes no public counter in
-6.2 — the element counters in the HUD/stats are the current proxy) and
-updating README/--help for the scenery controls.
+Phase B: layered sky cached in RenderTextures (multi-band gradients, value
+noise nebulae, stars, big moon/ringed planet, orbital ring arcs,
+satellites, comets, aurora, searchlights, horizon megastructures, flying-car
+lanes, blimps), animated parts limited to a few hundred primitives, must
+look right in every tod/weather. Phase C: data-driven scenery system
+selectable from the HUD + keys 1-5 (this REMAPS the current 1-5 tod keys —
+move tod to T/Y/U/I/O, keep weather on 6-0/-/=, seasons on Z/X/C, update
+README + help), five themes (NEON MEGACITY / ORBITAL SKY CITY / TOXIC
+FOUNDRY / CRYO ARCOLOGY / SUNKEN HARBOR), each changing sky, celestial
+objects, megastructures, building palette, ground treatment, ambient FX,
+vehicle + ad style, all deterministic from the seed, tod/weather/season keep
+working in every scenery. Acceptance per scenery: selftests + 10,800-frame
+soak, mouse tests for the new scenery buttons, draw-call/primitive budget
+(<= 400 draw calls, <= 25,000 primitives at zoom 0.35 heavy weather),
+1920x1080 PNGs at zoom 1.0 at three camera positions into
+docs/screenshots/<scenery>_<n>.png, committed, README updated. rlgl exposes
+no public draw-call counter in 6.2 — the element counters in the HUD/stats
+are the current proxy; extend stats with per-frame primitive counts.
 
 ## v2 Phase 1 (foundation fixes) — done
 

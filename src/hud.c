@@ -148,6 +148,79 @@ void hud_update(Hud *h, App *app) {
 }
 
 // ---------------------------------------------------------------------------
+// Panel geometry (single source of truth: hud_draw paints these and
+// hud_panel_rects exports them so the renderer can fade out ads below).
+static float hud_ui(const App *app) {
+    return nf_clampf((f32)app->screenH / 720.0f, 0.75f, 2.0f);
+}
+
+static Rectangle hud_rect_topleft(const App *app) {
+    float ui = hud_ui(app);
+    return (Rectangle){ 8.0f, 8.0f, 204.0f * ui, 88.0f * ui };
+}
+
+static Rectangle hud_rect_topright(const App *app) {
+    float ui = hud_ui(app);
+    return (Rectangle){ (f32)app->screenW - 8.0f * ui - 224.0f * ui, 8.0f * ui,
+                        224.0f * ui, 86.0f * ui };
+}
+
+static Rectangle hud_rect_topcenter(const App *app, f32 tw) {
+    float ui = hud_ui(app);
+    return (Rectangle){ app->screenW * 0.5f - tw * 0.5f - 30.0f * ui, 8.0f * ui,
+                         tw + 60.0f * ui, 26.0f * ui };
+}
+
+static Rectangle hud_rect_ticker(const App *app) {
+    float ui = hud_ui(app);
+    return (Rectangle){ 8.0f * ui, (f32)app->screenH - 66.0f * ui,
+                         (f32)app->screenW - 16.0f * ui, 18.0f * ui };
+}
+
+static Rectangle hud_rect_minimap(const App *app) {
+    float ui = hud_ui(app);
+    return (Rectangle){ 8.0f * ui, (f32)app->screenH - 44.0f * ui,
+                         (f32)app->screenW - 16.0f * ui, 26.0f * ui };
+}
+
+static Rectangle hud_rect_toggle(const App *app) {
+    float ui = hud_ui(app);
+    f32 pw = 252.0f * ui;
+    return (Rectangle){ (f32)app->screenW - pw - 8.0f * ui, 104.0f * ui,
+                         pw, 344.0f * ui };
+}
+
+static Rectangle hud_rect_pause(const App *app) {
+    float ui = hud_ui(app);
+    f32 pw = 400.0f * ui, ph = 470.0f * ui;
+    return (Rectangle){ app->screenW * 0.5f - pw * 0.5f,
+                         app->screenH * 0.5f - ph * 0.5f, pw, ph };
+}
+
+static Rectangle hud_rect_boot(const App *app) {
+    float ui = hud_ui(app);
+    return (Rectangle){ app->screenW * 0.5f - 240.0f * ui,
+                         app->screenH * 0.5f - 90.0f * ui,
+                         480.0f * ui, 180.0f * ui };
+}
+
+int hud_panel_rects(const App *app, Rectangle *out, int max) {
+    int n = 0;
+    const Hud *h = &app->hud;
+    if (h->bootT < 2.2f) out[n++] = hud_rect_boot(app);
+    if (h->paused) out[n++] = hud_rect_pause(app);
+    if (h->visible) {
+        out[n++] = hud_rect_topleft(app);
+        out[n++] = hud_rect_topright(app);
+        out[n++] = hud_rect_ticker(app);
+        out[n++] = hud_rect_minimap(app);
+        if (h->panelOpen) out[n++] = hud_rect_toggle(app);
+    }
+    if (n > max) n = max;
+    return n;
+}
+
+// ---------------------------------------------------------------------------
 // Drawing helpers.
 static void hud_frame(Rectangle r, Color c) {
     DrawRectangleLines((int)r.x, (int)r.y, (int)r.width, (int)r.height,
@@ -234,8 +307,7 @@ void hud_draw(Hud *h, App *app) {
 
     // ---- boot splash -------------------------------------------------------
     if (h->bootT < 2.2f) {
-        Rectangle br = { w * 0.5f - 240.0f * ui, ht * 0.5f - 90.0f * ui,
-                         480.0f * ui, 180.0f * ui };
+        Rectangle br = hud_rect_boot(app);
         DrawRectangle((int)br.x, (int)br.y, (int)br.width, (int)br.height,
                       (Color){ 2, 4, 10, 235 });
         hud_frame(br, HUD_CYAN);
@@ -253,8 +325,7 @@ void hud_draw(Hud *h, App *app) {
     // ---- pause menu (drawn even when the HUD is hidden) ---------------------
     if (h->paused) {
         DrawRectangle(0, 0, w, ht, (Color){ 2, 3, 8, 150 });
-        f32 pw = 400.0f * ui, ph = 470.0f * ui;
-        Rectangle pr = { w * 0.5f - pw * 0.5f, ht * 0.5f - ph * 0.5f, pw, ph };
+        Rectangle pr = hud_rect_pause(app);
         DrawRectangle((int)pr.x, (int)pr.y, (int)pr.width, (int)pr.height,
                       (Color){ 4, 8, 16, 245 });
         hud_frame(pr, HUD_MAG);
@@ -333,7 +404,7 @@ void hud_draw(Hud *h, App *app) {
     if (!h->visible) return;
 
     // ---- top-left: clock + seed + camera ------------------------------------
-    Rectangle tl = { 8, 8, 204.0f * ui, 88.0f * ui };
+    Rectangle tl = hud_rect_topleft(app);
     DrawRectangle((int)tl.x, (int)tl.y, (int)tl.width, (int)tl.height, HUD_PANEL);
     hud_frame(tl, HUD_CYAN);
     draw_clock(&app->env, tl.x + 10.0f * ui, tl.y + 10.0f * ui, ui);
@@ -344,7 +415,7 @@ void hud_draw(Hud *h, App *app) {
             tl.x + 10.0f * ui, tl.y + 66.0f * ui, 11.0f * ui, HUD_TEXT);
 
     // ---- top-right: environment readout + fps/elements ----------------------
-    Rectangle tr = { (f32)w - 8.0f * ui - 224.0f * ui, 8.0f * ui, 224.0f * ui, 86.0f * ui };
+    Rectangle tr = hud_rect_topright(app);
     DrawRectangle((int)tr.x, (int)tr.y, (int)tr.width, (int)tr.height, HUD_PANEL);
     hud_frame(tr, HUD_CYAN);
     nf_text(TextFormat("TOD %-6s  WX %-6s", env_tod_name(&app->env),
@@ -368,14 +439,14 @@ void hud_draw(Hud *h, App *app) {
     char dtxt[80];
     snprintf(dtxt, sizeof(dtxt), "%s // %s", d->name, c->name);
     f32 tw = nf_text_size(dtxt, 14.0f * ui).x;
-    Rectangle tc = { w * 0.5f - tw * 0.5f - 30.0f * ui, 8.0f * ui, tw + 60.0f * ui, 26.0f * ui };
+    Rectangle tc = hud_rect_topcenter(app, tw);
     DrawRectangle((int)tc.x, (int)tc.y, (int)tc.width, (int)tc.height, HUD_PANEL);
     hud_frame(tc, HUD_MAG);
     nf_text(dtxt, tc.x + 34.0f * ui, tc.y + 6.0f * ui, 14.0f * ui, HUD_MAG);
     corps_draw_logo(d->corpIndex, tc.x + 16.0f * ui, tc.y + 13.0f * ui, 14, c->primary, 1.0f);
 
     // ---- bottom: news ticker + minimap ---------------------------------------
-    Rectangle tick = { 8.0f * ui, (f32)ht - 66.0f * ui, (f32)w - 16.0f * ui, 18.0f * ui };
+    Rectangle tick = hud_rect_ticker(app);
     DrawRectangle((int)tick.x, (int)tick.y, (int)tick.width, (int)tick.height, HUD_PANEL);
     nf_text("NEWS", tick.x + 4.0f * ui, tick.y + 4.0f * ui, 11.0f * ui, HUD_MAG);
     const char *head = app->bills->headline;
@@ -388,7 +459,7 @@ void hud_draw(Hud *h, App *app) {
     EndScissorMode();
 
     // minimap: whole world, district colors by corp, viewport rect
-    Rectangle mm = { 8.0f * ui, (f32)ht - 44.0f * ui, (f32)w - 16.0f * ui, 26.0f * ui };
+    Rectangle mm = hud_rect_minimap(app);
     DrawRectangle((int)mm.x, (int)mm.y, (int)mm.width, (int)mm.height,
                   (Color){ 4, 8, 14, 235 });
     DrawRectangleLines((int)mm.x, (int)mm.y, (int)mm.width, (int)mm.height,
@@ -413,9 +484,9 @@ void hud_draw(Hud *h, App *app) {
 
     // ---- toggle panel (right side) --------------------------------------------
     if (h->panelOpen) {
-        f32 pw = 252.0f * ui;
-        f32 px = (f32)w - pw - 8.0f * ui, py = 104.0f * ui;
-        Rectangle panel = { px, py, pw, 344.0f * ui };
+        Rectangle panel = hud_rect_toggle(app);
+        f32 pw = panel.width;
+        f32 px = panel.x, py = panel.y;
         DrawRectangle((int)panel.x, (int)panel.y, (int)panel.width, (int)panel.height,
                       HUD_PANEL2);
         hud_frame(panel, HUD_CYAN);

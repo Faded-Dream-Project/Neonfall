@@ -44,6 +44,22 @@
 #define NF_STREET_THICK         (NF_SIDEWALK_H + NF_CURB_H + NF_ASPHALT_H)
 #define NF_Y_BUILD_BASE         (NF_Y_STREET)        // building baseline
 
+// ------------------------------------------------------------------ ad bands
+// Vertical sign bands near the street, deliberately separated so ads can
+// NEVER overlap (see billboards.c and --selftest-layout):
+//   * facade ads (LED walls, banners, holo) live ABOVE NF_SIGN_FACADE_BOTTOM
+//   * lamp flags / sidewalk posters: [NF_SIGN_LAMP_TOP, NF_SIGN_LAMP_BOT]
+//   * awning strip signs:            [NF_SIGN_AWNING_TOP, NF_SIGN_AWNING_BOT]
+//   * street-level shop signs:       [NF_SIGN_STREET_TOP, NF_SIGN_STREET_BOT]
+// The gaps between bands are >= 16px (the layout test inflates by 8px each).
+#define NF_SIGN_FACADE_BOTTOM   (NF_Y_STREET - 348.0f)
+#define NF_SIGN_LAMP_TOP        (NF_Y_STREET - 330.0f)
+#define NF_SIGN_LAMP_BOT        (NF_Y_STREET - 200.0f)
+#define NF_SIGN_AWNING_TOP      (NF_Y_STREET - 184.0f)
+#define NF_SIGN_AWNING_BOT      (NF_Y_STREET - 116.0f)
+#define NF_SIGN_STREET_TOP      (NF_Y_STREET - 88.0f)
+#define NF_SIGN_STREET_BOT      (NF_Y_STREET - 26.0f)
+
 // ------------------------------------------------------------------ seed
 // The default launch world is FIXED so every player sees the same city.
 // Chosen by looking at candidate seeds at 1920x1080 (see CONTINUATION.md).
@@ -109,6 +125,11 @@
 #define NF_TOD_CYCLE_SECONDS    300.0f // full dawn->midday->dusk->night->dawn
 #define NF_RAIN_PARTICLES_MAX   460
 #define NF_SNOW_PARTICLES_MAX   520
+
+// Foreground (closest) layer cap: every street prop must stay within this
+// many world px of the street line — nothing in the near layer may cross the
+// sky (see --selftest-layout).
+#define NF_FG_MAX_HEIGHT        150.0f
 
 // ------------------------------------------------------------------ hud
 #define NF_HUD_COLOR_CYAN       ((Color){ 90, 240, 255, 255 })
