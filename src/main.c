@@ -162,6 +162,30 @@ static int selftest_world(int seeds) {
             }
             if (bad > 4) break;
         }
+        // v7: NO FLOATING SKYLINES — every silhouette of every parallax
+        // layer stands exactly on its layer's ground line; the renderer
+        // grounds that line with a haze bank down to the street (the owner
+        // saw towers floating over black space in orbital_6 & friends).
+        const SilLayer *LAY[3] = { &w.skyline, &w.distant, &w.mid };
+        for (int li = 0; li < 3; li++) {
+            const SilLayer *L = LAY[li];
+            if (L->count == 0) {
+                printf("FAIL seed %llu scenery %d: parallax layer %d is "
+                       "empty\n", (unsigned long long)seed, sc, li);
+                bad++;
+                continue;
+            }
+            for (int q = 0; q < L->count; q++) {
+                if (fabsf(L->items[q].y + L->items[q].h - L->baseY) > 0.01f) {
+                    printf("FAIL seed %llu scenery %d: parallax layer %d item "
+                           "%d floats above its ground line (%.1f vs %.1f)\n",
+                           (unsigned long long)seed, sc, li, q,
+                           L->items[q].y + L->items[q].h, L->baseY);
+                    bad++;
+                    if (bad > 4) break;
+                }
+            }
+        }
         if (bad == 0 && s == 0) {
             // determinism: regenerate the first seed and compare byte-for-byte
             World w2;

@@ -47,6 +47,16 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
     f32 haze = aerial * (0.55f + 0.45f * env->fog) + env->fog * fogK * 0.30f;
     f32 day = (1.0f - nf_clampf(env->windows, 0.0f, 1.0f)) * 0.30f;
 
+    // v7: layer-level base tone (without the per-item corp tint) for the
+    // haze bank that grounds the layer
+    Color layerCol;
+    if (l->parallax < 0.2f)       layerCol = (Color){ 12, 9, 26, 255 };
+    else if (l->parallax < 0.4f)  layerCol = (Color){ 19, 14, 40, 255 };
+    else                          layerCol = (Color){ 27, 20, 52, 255 };
+    if (scenery_current() == 1 && l->parallax < 0.4f)
+        layerCol = nf_lerp_color(layerCol, (Color){ 158, 196, 224, 255 }, 0.42f);
+    layerCol = nf_lerp_color(layerCol, env->sky[2], day);
+
     for (int i = lo; i < l->count; i++) {
         const SilItem *it = &l->items[i];
         if (it->x > vis.x + vis.w + 100.0f) break;
@@ -130,11 +140,20 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
                 DrawCircleLines((int)cx, (int)(sy + sh * 0.07f),
                                 (int)(sw * 0.36f), colBot);
             }
-            // one small pod far down the stalk
+            // one small pod far down the stalk — v7: tethered to the stalk
+            // with a support strut (floating platforms need visible
+            // supports, owner rule)
             if (((it->seed >> 5) & 3) == 1) {
-                DrawRectangle((int)(cx - sw * 0.16f), (int)(sy + sh * 0.58f),
+                f32 podY = sy + sh * 0.58f;
+                DrawRectangle((int)(cx - sw * 0.16f), (int)podY,
                               (int)(sw * 0.32f) + 1,
                               (int)nf_maxf(1.0f, sh * 0.03f) + 1, colBot);
+                DrawLine((int)cx, (int)(podY + sh * 0.03f), (int)cx,
+                         (int)(podY + sh * 0.10f), colBot);
+                DrawRectangle((int)(cx - sw * 0.05f),
+                              (int)(podY + sh * 0.10f),
+                              (int)(sw * 0.10f) + 1,
+                              (int)nf_maxf(1.0f, sh * 0.02f) + 1, col);
             }
             break;
         }
@@ -199,6 +218,23 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
                 }
             }
         }
+    }
+
+    // v7: GROUND THE SKYLINE — a haze bank dissolves from the layer's
+    // ground line downward (city smog / cloud deck / ice mist / sea fret).
+    // The old layers ended on the line with black space below: the towers
+    // floated like mushrooms over a void (owner review of orbital_6 &
+    // friends). The bank fades to transparent, nearer layers paint over it,
+    // and buildings + the street close the bottom of the frame.
+    f32 gy = origin.y + l->baseY * zoom;
+    if (gy < (f32)screenH && gy > -4.0f) {
+        f32 bankH = (f32)screenH * (0.30f + 0.34f * (1.0f - l->parallax));
+        Color c0 = nf_lerp_color(layerCol, env->sky[2],
+                                 nf_clampf(haze + 0.22f, 0.0f, 0.85f));
+        u8 topA = (u8)nf_clampf(200.0f * (0.60f + 0.40f * env->fog), 0.0f, 235.0f);
+        DrawRectangleGradientV(0, (int)gy, screenW, (int)bankH + 1,
+                               nf_fade(c0, topA), nf_fade(c0, 0));
+        nf_stats_add(NF_ST_SIL, 1);
     }
 }
 
