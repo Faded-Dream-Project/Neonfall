@@ -43,8 +43,9 @@ def main():
         fails += 0 if ok else 1
 
     if "street" in checks:
-        # placeholder scene: ground band should be visible somewhere mid-lower
-        row = [im.getpixel((x, int(h * 0.62))) for x in range(0, w, 24)]
+        # ground band should be visible somewhere mid-lower. The v4 sign
+        # font is thinner lowercase, so sample densely (every 4 px).
+        row = [im.getpixel((x, int(h * 0.62))) for x in range(0, w, 4)]
         ok = any(bright(p) > bright(im.getpixel((w // 2, 8))) + 12 for p in row)
         print(("OK " if ok else "FAIL") + " street band visible")
         fails += 0 if ok else 1

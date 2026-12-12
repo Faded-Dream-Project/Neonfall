@@ -8,6 +8,7 @@
 #include "font.h"
 #include "sky.h"
 #include "scenery.h"
+#include "adcopy.h"
 #include "font.h"
 #include "roads.h"
 #include "stats.h"
@@ -33,6 +34,10 @@ static void print_help(void) {
     printf("  --selftest-layout  verify the ad layout (no overlaps, panels, text fit,\n");
     printf("                     HUD visibility, 6+ readable ads at zoom 1) and the\n");
     printf("                     verticals (pillars/lamps/props); then exit\n");
+    printf("  --selftest-ads     ad CONTENT gate at zoom 1: 30 views need >= 5\n");
+    printf("                     distinct messages, >= 6 distinct readable ads, no\n");
+    printf("                     message twice+ per frame, no text < 12 chars\n");
+    printf("                     (logo/price tiles exempt); then exit\n");
     printf("  --help             this text\n\n");
     printf("  --scenery N        start in scenery N (0 NEON MEGACITY, 1 ORBITAL SKY\n");
     printf("                     CITY, 2 TOXIC FOUNDRY, 3 CRYO ARCOLOGY, 4 SUNKEN\n");
@@ -160,8 +165,11 @@ static int selftest_layout(App *app) {
 
                 Rectangle panels[8];
                 int nPanels = hud_panel_rects(&tmp, panels, 8);
+                Rectangle planet;
+                bool hasPlanet = sky_celestial_rect(&tmp.cam, tmp.screenW,
+                                                    tmp.screenH, &planet);
 
-                typedef struct { Rectangle r; f32 fs; } Vis;
+                typedef struct { Rectangle r; f32 fs; u8 kind; i16 idx; } Vis;
                 Vis vis[256];
                 int nVis = 0, readable = 0;
                 for (int i = 0; i < app->bills->count; i++) {
@@ -172,13 +180,17 @@ static int selftest_layout(App *app) {
                     f32 hidden = bb_hud_hidden_fraction(info.screen, panels, nPanels);
                     f32 outside = bb_edge_outside_fraction(info.screen,
                                                           tmp.screenW, tmp.screenH);
-                    if (hidden > BB_HUD_HIDE_LIMIT || outside > BB_EDGE_LIMIT)
+                    f32 occl = hasPlanet
+                        ? bb_planet_occluded_fraction(info.screen, planet) : 0.0f;
+                    if (hidden > BB_HUD_HIDE_LIMIT || outside > BB_EDGE_LIMIT ||
+                        occl > BB_SKY_HIDE_LIMIT)
                         continue;   // these fade out at draw time instead
                     adsTotal++;
                     if (!info.textFits) shrunk++;
                     if (!info.fitsEffective) {
-                        printf("FAIL %dx%d z=%.2f pos %d: ad %d text does not fit its panel\n",
-                               tmp.screenW, tmp.screenH, cam.zoom, k, i);
+                        printf("FAIL %dx%d z=%.2f pos %d: ad %d kind %d '%s' does not fit its panel\n",
+                               tmp.screenW, tmp.screenH, cam.zoom, k, i, bb->kind,
+                               bb->text);
                         fails++;
                     }
                     if (!info.hasPanel) {
@@ -189,9 +201,12 @@ static int selftest_layout(App *app) {
                     if (nVis < 256) {
                         vis[nVis].r = info.screen;
                         vis[nVis].fs = info.fs;
+                        vis[nVis].kind = bb->kind;
+                        vis[nVis].idx = (i16)i;
                         nVis++;
                     }
-                    if (info.fs >= 16.0f) readable++;
+                    // readable = drawn text >= 16px (logo tiles have no text)
+                    if (bb->text[0] != '\0' && info.fs >= 16.0f) readable++;
                 }
                 // (a) pairwise overlap, inflated by 8 px
                 for (int a = 0; a < nVis; a++) {
@@ -199,9 +214,13 @@ static int selftest_layout(App *app) {
                         Rectangle A = vis[a].r, B = vis[b].r;
                         if (A.x - 8.0f < B.x + B.width && A.x + A.width + 8.0f > B.x &&
                             A.y - 8.0f < B.y + B.height && A.y + A.height + 8.0f > B.y) {
-                            printf("FAIL %dx%d z=%.2f pos %d: ads overlap "
-                                   "(%.0f,%.0f %.0fx%.0f) vs (%.0f,%.0f %.0fx%.0f)\n",
+                            printf("FAIL %dx%d z=%.2f pos %d: ads #%d/%d kinds %d/%d "
+                                   "'%s' vs '%s' (%.0f,%.0f %.0fx%.0f) vs (%.0f,%.0f %.0fx%.0f)\n",
                                    tmp.screenW, tmp.screenH, cam.zoom, k,
+                                   vis[a].idx, vis[b].idx,
+                                   vis[a].kind, vis[b].kind,
+                                   app->bills->items[vis[a].idx].text,
+                                   app->bills->items[vis[b].idx].text,
                                    A.x, A.y, A.width, A.height,
                                    B.x, B.y, B.width, B.height);
                             fails++;
@@ -214,6 +233,14 @@ static int selftest_layout(App *app) {
                     if (readable < 6) {
                         printf("FAIL %dx%d pos %d: only %d readable ads (need 6)\n",
                                tmp.screenW, tmp.screenH, k, readable);
+                        int rk[BB_KIND_COUNT] = { 0 }, vk[BB_KIND_COUNT] = { 0 };
+                        for (int q = 0; q < nVis; q++) {
+                            vk[vis[q].kind]++;
+                            if (vis[q].fs >= 16.0f) rk[vis[q].kind]++;
+                        }
+                        for (int q = 0; q < BB_KIND_COUNT; q++)
+                            if (vk[q]) printf("  kind %d: %d vis / %d readable\n",
+                                              q, vk[q], rk[q]);
                         fails++;
                     }
                 }
@@ -296,8 +323,138 @@ static int selftest_layout(App *app) {
     return fails == 0 ? 0 : 1;
 }
 
+// ---------------------------------------------------------------------------
+// --selftest-ads: ad CONTENT gate at zoom 1.0. 30 camera positions across the
+// whole world, fixed night, clear weather, HUD visible + panel open (worst
+// case). For every visible ad (after the renderer's fade rules):
+//   (a) at least 5 distinct ad messages on screen
+//   (b) the Phase A bar: at least 6 DIFFERENT READABLE ads (text >= 16px)
+//   (c) no message repeated more than twice in one frame
+//   (d) no ad text shorter than 12 characters — except logo tiles (BB_LAMP),
+//       price/countdown tiles (BB_PRICE, BB_KIOSK price row) and the ticker
+//   (e) no ad sits over the celestial body (planet keep-out rule)
+static int selftest_ads(App *app) {
+    const int POS = 30;
+    int fails = 0, adsTotal = 0;
+    int minDistinct = 1 << 30, minReadable = 1 << 30;
+    int worstRepeat = 0, minLen = 1 << 30;
+
+    // the ad library itself must hold 150+ original full messages
+    if (adcopy_message_count() < 150 || adcopy_slogan_count() < 20) {
+        printf("FAIL: ad library too small — %d full messages (need 150+), "
+               "%d stacked slogans (need 20+)\n",
+               adcopy_message_count(), adcopy_slogan_count());
+        fails++;
+    }
+
+    App tmp = *app;
+    tmp.screenW = 1920;
+    tmp.screenH = 1080;
+    tmp.hud.visible = true;
+    tmp.hud.panelOpen = true;
+    tmp.hud.paused = false;
+    tmp.hud.bootT = 3.0f;
+    // deterministic environment: fixed night, clear, fully blended
+    env_set_tod(&tmp.env, TOD_NIGHT);
+    env_set_weather(&tmp.env, WX_CLEAR);
+    env_update(&tmp.env, &app->world, &tmp.cam, 1920, 1080, 10.0f, 0.0f);
+
+    for (int k = 0; k < POS; k++) {
+        CameraState cam = { 0 };
+        f32 vw = 1920.0f;
+        cam.x = nf_clampf((k + 0.5f) / POS * NF_WORLD_W,
+                          vw * 0.5f, NF_WORLD_W - vw * 0.5f);
+        cam.y = NF_Y_STREET - 110.0f;
+        cam.zoom = cam.targetZoom = 1.0f;
+        tmp.cam = cam;
+
+        Rectangle panels[8];
+        int nPanels = hud_panel_rects(&tmp, panels, 8);
+        Rectangle planet;
+        bool hasPlanet = sky_celestial_rect(&cam, 1920, 1080, &planet);
+
+        typedef struct { char text[NF_STRING_MAX]; f32 fs; u8 kind; } VisAd;
+        VisAd vis[512];
+        int nVis = 0;
+        for (int i = 0; i < app->bills->count && nVis < 512; i++) {
+            const Billboard *bb = &app->bills->items[i];
+            BbAdInfo info;
+            if (!bb_ad_info(bb, &cam, 1920, 1080, &info)) continue;
+            f32 hidden = bb_hud_hidden_fraction(info.screen, panels, nPanels);
+            f32 outside = bb_edge_outside_fraction(info.screen, 1920, 1080);
+            f32 occl = hasPlanet
+                ? bb_planet_occluded_fraction(info.screen, planet) : 0.0f;
+            if (hidden > BB_HUD_HIDE_LIMIT || outside > BB_EDGE_LIMIT ||
+                occl > BB_SKY_HIDE_LIMIT)
+                continue;   // the renderer fades these out at draw time
+            adsTotal++;
+            snprintf(vis[nVis].text, sizeof(vis[nVis].text), "%s", bb->text);
+            vis[nVis].fs = info.fs;
+            vis[nVis].kind = bb->kind;
+            nVis++;
+        }
+
+        // (d) text length bar (logo / price / news tiles are exempt)
+        for (int i = 0; i < nVis; i++) {
+            if (vis[i].text[0] == '\0') continue;          // logo tile
+            if (vis[i].kind == BB_PRICE || vis[i].kind == BB_NEWS) continue;
+            int len = (int)strlen(vis[i].text);
+            if (len < minLen) minLen = len;
+            if (len < 12) {
+                printf("FAIL pos %d: ad '%s' is only %d chars (<12)\n",
+                       k, vis[i].text, len);
+                fails++;
+            }
+        }
+        // (a)+(b)+(c): distinct messages, distinct readable, repeats
+        int distinct = 0, distinctReadable = 0;
+        for (int i = 0; i < nVis; i++) {
+            if (vis[i].text[0] == '\0') continue;
+            if (vis[i].kind == BB_NEWS) continue;   // ticker, not an ad line
+            bool seen = false, seenR = false;
+            int repeat = 1;
+            for (int j = 0; j < i; j++) {
+                if (strcmp(vis[j].text, vis[i].text) == 0) {
+                    seen = true;
+                    if (vis[j].fs >= 16.0f) seenR = true;
+                    repeat++;
+                }
+            }
+            if (repeat > worstRepeat) worstRepeat = repeat;
+            if (repeat > 2) {
+                printf("FAIL pos %d: message '%s' repeated %d times\n",
+                       k, vis[i].text, repeat);
+                fails++;
+            }
+            if (!seen) distinct++;
+            if (!seenR && vis[i].fs >= 16.0f) distinctReadable++;
+        }
+        if (distinct < minDistinct) minDistinct = distinct;
+        if (distinctReadable < minReadable) minReadable = distinctReadable;
+        if (distinct < 5) {
+            printf("FAIL pos %d (x=%.0f): only %d distinct ad messages (need 5)\n",
+                   k, cam.x, distinct);
+            fails++;
+        }
+        if (distinctReadable < 6) {
+            printf("FAIL pos %d (x=%.0f): only %d distinct READABLE ads (need 6)\n",
+                   k, cam.x, distinctReadable);
+            fails++;
+        }
+    }
+    printf("selftest-ads: %s — %d views, %d visible ads, min distinct %d, "
+           "min distinct readable %d, worst repeat %d, shortest message %d chars\n",
+           fails == 0 ? "PASS" : "FAILED",
+           POS, adsTotal,
+           minDistinct == (1 << 30) ? -1 : minDistinct,
+           minReadable == (1 << 30) ? -1 : minReadable,
+           worstRepeat, minLen == (1 << 30) ? -1 : minLen);
+    return fails == 0 ? 0 : 1;
+}
+
 static void parse_args(App *app, int argc, char **argv, bool *randomSeed,
-                       int *worldSeeds, bool *worldOnly, bool *layoutOnly) {
+                       int *worldSeeds, bool *worldOnly, bool *layoutOnly,
+                       bool *adsOnly) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
             app->seed = strtoull(argv[++i], NULL, 10);
@@ -314,6 +471,8 @@ static void parse_args(App *app, int argc, char **argv, bool *randomSeed,
             }
         } else if (strcmp(argv[i], "--selftest-layout") == 0) {
             *layoutOnly = true;
+        } else if (strcmp(argv[i], "--selftest-ads") == 0) {
+            *adsOnly = true;
         } else if (strcmp(argv[i], "--selftest-budget") == 0) {
             app->budgetTest = true;
         } else if (strcmp(argv[i], "--scenery") == 0 && i + 1 < argc) {
@@ -345,7 +504,9 @@ int main(int argc, char **argv) {
     int worldSeeds = 200;
     bool worldOnly = false;
     bool layoutOnly = false;
-    parse_args(&app, argc, argv, &randomSeed, &worldSeeds, &worldOnly, &layoutOnly);
+    bool adsOnly = false;
+    parse_args(&app, argc, argv, &randomSeed, &worldSeeds, &worldOnly,
+               &layoutOnly, &adsOnly);
 
     // headless world validation needs no window
     if (worldOnly) return selftest_world(worldSeeds);
@@ -399,8 +560,8 @@ int main(int argc, char **argv) {
             snprintf(app.selftestDir, sizeof(app.selftestDir), "%.250s", abs);
     }
 
-    if (layoutOnly) {
-        int rc = selftest_layout(&app);
+    if (layoutOnly || adsOnly) {
+        int rc = adsOnly ? selftest_ads(&app) : selftest_layout(&app);
         env_shutdown(&app.env);
         sky_shutdown();
         traffic_destroy(app.traffic);

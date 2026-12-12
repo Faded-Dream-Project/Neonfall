@@ -163,6 +163,23 @@ void sky_shutdown(void) {
     s_ready = false;
 }
 
+// Ad keep-out zone: the celestial body's screen rect (disc + margin). Must
+// mirror draw_celestial's position math.
+bool sky_celestial_rect(const CameraState *cam, int screenW, int screenH,
+                        Rectangle *out) {
+    if (!s_ready) return false;
+    f32 z = cam->zoom;
+    f32 span = (f32)screenW * 1.6f;
+    f32 sx = (f32)screenW * s_params.planetU - fmodf(cam->x * 0.004f * z, span);
+    if (sx < -200.0f) sx += span;
+    if (sx > (f32)screenW + 200.0f) sx -= span;
+    f32 sy = (f32)screenH * s_params.planetV;
+    f32 r = s_params.planetR * nf_clampf((f32)screenH / 1080.0f, 0.7f, 1.4f);
+    r *= 1.15f;   // a little margin so panels never kiss the disc
+    *out = (Rectangle){ sx - r, sy - r, r * 2.0f, r * 2.0f };
+    return true;
+}
+
 // ---------------------------------------------------------------------------
 // live parts
 static void draw_celestial(const SkyParams *p, const CameraState *cam,

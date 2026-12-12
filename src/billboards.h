@@ -1,13 +1,19 @@
 // ---------------------------------------------------------------------------
 // billboards.h — the advertising layer: LED walls, rooftop mega-signs,
-// vertical banners, street-level neon shop signs, floating holo-ads, lamp
-// flags and ad blimps.
+// vertical word-stack banners, street-level neon shop signs, floating holo-ads,
+// lamp logo tiles and ad blimps.
 //
-// Layout is RULE-BASED (v3): ads never overlap each other, every ad sits on
-// an opaque/semi-opaque backing panel with a neon border, and every ad's
-// text is guaranteed to fit its own panel (pixel-measured at generation,
-// shrink-to-fit at draw time). The facade uses a slot allocator; the street
-// level uses fixed, vertically separated sign bands. See --selftest-layout.
+// v4 LAYOUT RULES (see --selftest-layout / --selftest-ads, enforced
+// geometrically):
+//   1. Ads never overlap each other, and never sit over the celestial body
+//      (planet / moon): ads conflicting with it fade out (BB_SKY_HIDE_LIMIT).
+//   2. Every ad has an opaque or semi-opaque backing panel with a neon border.
+//   3. Every ad's text fits its own panel: lines are picked by PIXEL width at
+//      generation, and shrink-to-fit at draw time is a safety net only —
+//      text is NEVER cut off (no dropped-letter "broken" signs).
+//   4. Every ad is a FULL message ("BRAND // tagline"); the only short texts
+//      are logo tiles (BB_LAMP), price/countdown tiles (BB_PRICE) and the
+//      ticker (BB_NEWS).
 // ---------------------------------------------------------------------------
 #ifndef NF_BILLBOARDS_H
 #define NF_BILLBOARDS_H
@@ -20,14 +26,15 @@ typedef enum {
     BB_PRICE,        // "commercial": price countdown + logo
     BB_STARS,        // "commercial": bouncing icon + star rating
     BB_MORPH,        // "commercial": logo morph cycle
-    BB_GLITCH,       // glitching logo slices
-    BB_BROKEN,       // sign with dropped/flickering letters
-    BB_BANNER,       // vertical neon banner on a facade edge
-    BB_STREET,       // street-level neon shop sign
+    BB_GLITCH,       // glitching (but complete) text slices
+    BB_FLICKER,      // misfiring sign: whole-text flicker, never dropped
+    BB_BANNER,       // vertical banner: complete slogan, one word per row
+    BB_STREET,       // street-level neon shop sign (brand + tagline)
     BB_ROOFTOP,      // mega sign standing on the roofline
     BB_HOLO,         // floating hologram ad (translucent framed panel)
     BB_NEWS,         // huge in-world screen showing the ticker headline
-    BB_LAMP,         // small neon flag on a street-lamp pole
+    BB_LAMP,         // corp logo tile on a street-lamp pole (no text)
+    BB_KIOSK,        // freestanding ad totem in plazas / landing pads
     BB_KIND_COUNT,
 } BillboardKind;
 
@@ -81,12 +88,23 @@ typedef struct BbAdInfo {
 typedef struct BbTextLayout {
     f32 fs;                          // effective font size (after shrink)
     bool fits;                       // text fit at the NATURAL size
-    char l1[NF_STRING_MAX], l2[NF_STRING_MAX];  // wrapped lines (l2 empty = 1)
+    char l1[NF_STRING_MAX], l2[NF_STRING_MAX];  // rows (l2 empty = 1 row)
     bool twoLines;
-    bool stacked;                    // one letter per row
+    bool stacked;                    // one WORD per row (BB_BANNER)
 } BbTextLayout;
 
 void bb_text_layout(const Billboard *bb, f32 sw, f32 sh, BbTextLayout *t);
+
+// Split a composed message "BRAND // TAGLINE": the brand is copied into
+// `brand` (NUL-terminated; empty when there is no separator), *line points
+// at the tagline inside `text` (or the whole text when there is none).
+void bb_split_message(const char *text, char *brand, int n, const char **line);
+
+// Fraction of `ad` covered by the celestial-body rect. Ads poking into the
+// sky region fade out above BB_SKY_HIDE_LIMIT (the planet must never be
+// covered by an ad). Shared by the draw path and the selftests.
+#define BB_SKY_HIDE_LIMIT 0.10f
+f32 bb_planet_occluded_fraction(Rectangle ad, Rectangle planet);
 
 // Transform one billboard to screen space. Returns false if it is entirely
 // off-screen (with cull margin). Pure function of geometry — no GL state.

@@ -40,6 +40,7 @@ library automatically (first build only). A compile-time guard in
 ./neonfall --scenery N      # start in scenery N (0-4)
 ./neonfall --cam X Y Z      # pin the camera (deterministic screenshots)
 ./neonfall --selftest-layout  # dev: verify the ad layout + verticals (see Testing), then exit
+./neonfall --selftest-ads     # dev: ad CONTENT gate — 30 zoom-1.0 views need >=5 distinct messages, >=6 distinct readable ads, no message twice+ per frame, no text <12 chars (logo/price tiles exempt)
 ./neonfall --help
 ```
 
@@ -209,6 +210,7 @@ screenshot tour with the pixel analyzers. The individual pieces:
 | Test | What it verifies |
 | --- | --- |
 | `./neonfall --selftest-world 200` | no building intersects a road footprint, every building stands on the ground line, generation is deterministic |
+| `./neonfall --selftest-ads` | the ad CONTENT gate: 30 zoom-1.0 views at 1080p assert >= 5 distinct ad messages per frame, >= 6 distinct READABLE ads (>= 16 px text), no message repeated more than twice per frame, and no ad text shorter than 12 characters (corp logo tiles, price/countdown tiles and the news ticker are exempt). The ad library must hold 150+ full messages |
 | `./neonfall --selftest-layout` | the ad layer is geometrically sound: 72 views (1280x720 + 1920x1080, zooms 0.6/1.0/1.5, 12 positions each) assert that **no two ads overlap** (inflated 8 px), every ad's text **fits its own panel** (pixel-measured), every ad has a **backing panel + border**, no ad is more than **20% hidden by a HUD panel**, and every zoom-1.0 view shows **6+ readable ads** (text >= 16 px). It also walks every vertical support on screen: highway pillars only under decks, thick concrete, ending exactly on the ground; street lamps and foreground props short |
 | `./neonfall --selftest F D` | screenshot tour (12 districts, environment changes, blackouts) |
 | `python3 tests/scripts/itest_p1.py` | every HUD and pause-menu button via REAL injected mouse events (xdotool), 23 checks |
@@ -216,10 +218,17 @@ screenshot tour with the pixel analyzers. The individual pieces:
 | `bash tests/scripts/itest_hud.sh` + `analyze_hud.py` | ESC pause overlay, H hide, B blackout via injected keys |
 | `python3 tests/scripts/itest_p3.py` | every SCENERY button via REAL mouse events + key 4, scenery switching verified from the app's own SHOT log, all pairs measurably different |
 
-The ad-rendering rules behind `--selftest-layout` (backing panels with neon
-borders, vertically separated sign bands, a per-facade slot allocator, pixel
-based ad-line picking, smooth fade-out under HUD panels / at screen edges)
-live in `src/billboards.c`; the sign bands are defined in `src/config.h`.
+The ad-rendering rules behind `--selftest-layout` / `--selftest-ads`
+(backing panels with neon borders, fixed vertically separated sign bands, a
+per-building facade slot allocator, pixel-measured text that is never cut
+off, HUD/edge/planet fade rules) live in `src/billboards.c`. The copy is a
+library of 200+ original full messages ("BRAND // tagline [price]") in
+`src/adcopy.c`, one voice per corporation plus citywide independents, served
+per-district ROUND-ROBIN: a line repeats only after every other line of the
+district pool was used, so a single view never shows the same message twice.
+Short texts survive only as the formats the spec allows: corp logo tiles
+(lamp band), price/countdown tiles (commercials, kiosks) and stacked-slogan
+posters/banners whose words still form a complete 12+ character slogan.
 
 ## Verification & known limitations
 

@@ -48,6 +48,12 @@ void sky_set_params(const SkyParams *p);
 void sky_draw(const struct Env *env, const CameraState *cam,
               int screenW, int screenH, f32 time);
 
+// Screen rect of the celestial body (planet/moon disc + a little margin),
+// for the ad keep-out rule (ads never sit over the planet). Returns false
+// if the sky has no parameters yet.
+bool sky_celestial_rect(const CameraState *cam, int screenW, int screenH,
+                        Rectangle *out);
+
 // Free the cache. Call at shutdown.
 void sky_shutdown(void);
 

@@ -177,10 +177,15 @@ static void gen_buildings(World *w, Rng *r) {
             plazaGap = true;
             plazaW = rng_range(r, 300.0f, 680.0f);
             plazaX = rng_range(r, d->x0 + 200.0f, d->x1 - 200.0f - plazaW);
+            if (w->plazaCount < 8) {
+                w->plazas[w->plazaCount++] = (Rectangle){
+                    plazaX, NF_Y_STREET - 330.0f, plazaW, 320.0f };
+            }
         }
 
         while (x < d->x1 - 60.0f && w->buildingCount < cap) {
-            // leave the plaza open (people gather there in a later milestone)
+            // leave the plaza open (people gather there; ad kiosks stand in
+            // it — see billboards.c)
             if (plazaGap && x > plazaX && x < plazaX + plazaW) {
                 x = plazaX + plazaW + rng_range(r, 4.0f, 30.0f);
                 continue;
@@ -189,6 +194,13 @@ static void gen_buildings(World *w, Rng *r) {
             f32 wTry = rng_range(r, NF_BLDG_MIN_W, NF_BLDG_MAX_W);
             bool mega = !megaDone && rng_chance(r, NF_MEGATOWER_CHANCE);
             if (mega) wTry = rng_range(r, 360.0f, 560.0f);
+
+            // a trial rect may not STRADDLE the plaza start either: jump
+            // past it, exactly like a road pad
+            if (plazaGap && x < plazaX + plazaW && x + wTry > plazaX) {
+                x = plazaX + plazaW + rng_range(r, 4.0f, 30.0f);
+                continue;
+            }
 
             // road-first guarantee: never place a building on a street-level
             // ramp landing pad — skip past the whole pad instead

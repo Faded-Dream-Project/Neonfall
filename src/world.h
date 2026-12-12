@@ -92,6 +92,11 @@ typedef struct World {
     int buildingCount;
 
     SilLayer skyline, distant, mid;
+
+    // building-free gaps (plazas): recorded so ground-standing ad kiosks
+    // know where the street has no facades to carry signs
+    Rectangle plazas[8];
+    int plazaCount;
 } World;
 
 void world_generate(World *w, u64 seed);
