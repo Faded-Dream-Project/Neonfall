@@ -83,7 +83,7 @@ static void apply_action(Hud *h, App *app, int act) {
     case HUD_ACT_BLACKOUT:  env_trigger_blackout(e, &app->world, &app->cam); break;
     case HUD_ACT_SCENERY0: case HUD_ACT_SCENERY1: case HUD_ACT_SCENERY2:
     case HUD_ACT_SCENERY3: case HUD_ACT_SCENERY4:
-        scenery_set(act - HUD_ACT_SCENERY0);
+        app_switch_scenery(app, act - HUD_ACT_SCENERY0);  // regenerates
         break;
     case HUD_ACT_PAUSE_RESUME: h->paused = false; break;
     case HUD_ACT_QUIT:       app->quit = true; break;

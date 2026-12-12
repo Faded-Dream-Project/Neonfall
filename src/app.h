@@ -56,4 +56,8 @@ typedef struct App {
     char shotsDir[256];      // --selftest-shots DIR: owner-review set, then exit
 } App;
 
+// switch scenery AND regenerate the world + ads from the same seed
+// (keys 1-5, HUD buttons, selftests — see main.c)
+void app_switch_scenery(App *app, int idx);
+
 #endif // NF_APP_H

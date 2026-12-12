@@ -59,7 +59,7 @@ static void print_help(void) {
 // Scenery switching (keys 1-5, HUD buttons, selftests): a scenery owns its
 // whole WORLD LAYOUT, so switching regenerates the city and its ad layer
 // from the same seed — deterministic, instant, structurally different.
-static void app_switch_scenery(App *app, int idx) {
+void app_switch_scenery(App *app, int idx) {
     if (idx < 0 || idx >= NF_SCENERY_COUNT) return;
     if (idx == scenery_current() && app->world.buildingCount > 0) return;
     scenery_set(idx);
