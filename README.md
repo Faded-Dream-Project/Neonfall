@@ -169,8 +169,11 @@ histograms), in Sobel edge composition, AND in hue histogram — a tint-only
 change (summer vs winter) fails the gate by construction. The diff matrix
 is printed by the test.
 
-Owner-review screenshots at 1920x1080, zoom 1.0, three camera positions per
-scenery: `docs/screenshots/<scenery>_<n>.png`.
+Owner-review screenshots at 1920x1080: per scenery three clear-night zoom-1.0
+views (street / tower cluster / skyline overview: `_1.._3`), one heavy-weather
+frame (`_4`: rain / storm / rain+embers / snow / storm) and one zoom-0.35
+overview (`_5`), written by `./neonfall --selftest-shots docs/screenshots`
+(weather blends settle before every shot, so particles are visible).
 
 ## Configuration
 
