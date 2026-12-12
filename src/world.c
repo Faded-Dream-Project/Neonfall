@@ -7,6 +7,7 @@
 #include "world.h"
 
 #include "buildings.h"
+#include "scenery_gen.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,11 +79,15 @@ static void gen_districts(World *w, Rng *r) {
 // ---------------------------------------------------------------------------
 // Parallax layers.
 static void gen_sil_layer(SilLayer *l, Rng *r, f32 parallax,
-                          f32 cellMin, f32 cellMax, f32 hMin, f32 hMax,
-                          f32 megaChance, f32 megaH, int kind) {
+                          const SceneryGen *gp, int layer) {
     l->parallax = parallax;
     l->baseY = NF_WORLD_H * 0.86f * parallax;  // ground line in layer space
     l->count = 0;
+
+    f32 cellMin = gp->silCellW[layer][0], cellMax = gp->silCellW[layer][1];
+    f32 hMin = gp->silH[layer][0], hMax = gp->silH[layer][1];
+    f32 megaH = gp->silMegaH[layer];
+    u8 kind = gp->silKind[layer];
 
     f32 minStep = cellMin * 0.55f;
     int cap = (int)((NF_WORLD_W + 1200.0f) / minStep) + 16;
@@ -95,10 +100,10 @@ static void gen_sil_layer(SilLayer *l, Rng *r, f32 parallax,
         it->x = x;
         it->w = rng_range(r, cellMin, cellMax);
         f32 h = rng_range(r, hMin, hMax);
-        it->kind = (u8)kind;
-        if (rng_chance(r, megaChance)) {
+        it->kind = kind;
+        if (megaH > 0.0f && rng_chance(r, 0.05f)) {
             h = rng_range(r, megaH * 0.75f, megaH);
-            it->kind = (u8)(kind + 2);   // mega variant
+            it->kind = (u8)(kind | 0x80);      // mega variant: base kind + bit 7
         }
         it->h = h;
         it->y = l->baseY - h;
@@ -109,14 +114,10 @@ static void gen_sil_layer(SilLayer *l, Rng *r, f32 parallax,
     }
 }
 
-static void gen_parallax(World *w, Rng *r) {
-    //                      factor              cellWmin cellWmax  hMin  hMax  mega%  megaH kind
-    // heights are tuned so the upper screen stays OPEN SKY at the default
-    // framing (street at ~62% of the window): the far layers are the
-    // distant city, not a wall covering the sky
-    gen_sil_layer(&w->skyline,  r, NF_PARALLAX_SKYLINE,  150, 340,  60, 200, 0.045f,  300, 0);
-    gen_sil_layer(&w->distant,  r, NF_PARALLAX_DISTANT,  130, 320,  70, 200, 0.050f,  240, 1);
-    gen_sil_layer(&w->mid,  r, NF_PARALLAX_MID,      120, 300,  60, 160, 0.060f,  190, 2);
+static void gen_parallax(World *w, Rng *r, const SceneryGen *gp) {
+    gen_sil_layer(&w->skyline,  r, NF_PARALLAX_SKYLINE,  gp, 0);
+    gen_sil_layer(&w->distant,  r, NF_PARALLAX_DISTANT, gp, 1);
+    gen_sil_layer(&w->mid,      r, NF_PARALLAX_MID,      gp, 2);
 }
 
 // ---------------------------------------------------------------------------
@@ -157,11 +158,34 @@ static bool on_road_pad(const World *w, f32 x0, f32 x1) {
     return false;
 }
 
+// weighted shape pick from the scenery's mix
+static u8 pick_shape(Rng *r, const SceneryGen *gp) {
+    int total = 0;
+    for (int i = 0; i < BSHAPE_COUNT; i++) total += gp->shapeMix[i];
+    if (total <= 0) return BSHAPE_TOWER;
+    int roll = (int)rng_u32(r, 0, (u32)(total - 1));
+    for (int i = 0; i < BSHAPE_COUNT; i++) {
+        roll -= gp->shapeMix[i];
+        if (roll < 0) return (u8)i;
+    }
+    return BSHAPE_TOWER;
+}
+
+// the megatower shape of each scenery (index = scenery id)
+static const u8 MEGA_SHAPE[5] = {
+    BSHAPE_TOWER,       // megacity: classic tiered megatower
+    BSHAPE_STALK_RING,  // orbital: tall hub ring on a stalk
+    BSHAPE_STACK,       // foundry: stack cluster
+    BSHAPE_DOME,        // cryo: giant glass dome
+    BSHAPE_TOWER,       // harbor: tiered tower from the water
+};
+
 // ---------------------------------------------------------------------------
 // Buildings (main layer): walk every district strip, place buildings with
-// gaps; each district forces one megatower; some districts get a plaza gap.
-// Road pads are skipped, so no building footprint touches a road.
-static void gen_buildings(World *w, Rng *r) {
+// the scenery's gaps and shape mix; each district forces one megatower;
+// some districts get a plaza gap. Road pads are skipped, so no building
+// footprint touches a road.
+static void gen_buildings(World *w, Rng *r, const SceneryGen *gp, int scIdx) {
     int cap = 4096;
     w->buildings = malloc(sizeof(Building) * (size_t)cap);
     w->buildingCount = 0;
@@ -191,25 +215,61 @@ static void gen_buildings(World *w, Rng *r) {
                 continue;
             }
 
-            f32 wTry = rng_range(r, NF_BLDG_MIN_W, NF_BLDG_MAX_W);
-            bool mega = !megaDone && rng_chance(r, NF_MEGATOWER_CHANCE);
+            f32 wTry = rng_range(r, gp->bldgMinW, gp->bldgMaxW);
+            bool mega = !megaDone && rng_chance(r, gp->megaChance);
             if (mega) wTry = rng_range(r, 360.0f, 560.0f);
+            u8 shape = mega ? MEGA_SHAPE[scIdx < 0 || scIdx >= 5 ? 0 : scIdx]
+                            : pick_shape(r, gp);
+
+            // final geometry (shape overrides applied BEFORE the placement
+            // checks, so the checked rect is the real one)
+            f32 bw = wTry;
+            f32 bh = rng_range(r, gp->bldgMinH, gp->bldgMaxH) *
+                     (0.7f + d->towerChance * gp->towerChanceMul * 0.4f);
+            switch (shape) {
+            case BSHAPE_STACK:
+                bw = rng_range(r, 60.0f, 100.0f);
+                bh = rng_range(r, 900.0f, 1500.0f);
+                break;
+            case BSHAPE_STALK_DISC:
+            case BSHAPE_STALK_RING:
+                bw = nf_clampf(bw * 0.45f, 60.0f, 170.0f);
+                break;
+            case BSHAPE_COOLING:
+                bw *= 1.25f;
+                break;
+            case BSHAPE_ICE_SPIRE:
+                bw *= 0.55f;
+                break;
+            case BSHAPE_DOME:
+                bw = mega ? rng_range(r, 620.0f, 820.0f)
+                         : rng_range(r, 280.0f, 420.0f);
+                bh = mega ? rng_range(r, 900.0f, 1500.0f) : bw * 0.72f;
+                break;
+            case BSHAPE_CRANE_BLDG:
+                bh = rng_range(r, 240.0f, 420.0f);
+                break;
+            default:
+                break;
+            }
+            if (mega && shape != BSHAPE_DOME && shape != BSHAPE_STACK)
+                bh = rng_range(r, gp->megaMinH, gp->megaMaxH);
 
             // a trial rect may not STRADDLE the plaza start either: jump
             // past it, exactly like a road pad
-            if (plazaGap && x < plazaX + plazaW && x + wTry > plazaX) {
+            if (plazaGap && x < plazaX + plazaW && x + bw > plazaX) {
                 x = plazaX + plazaW + rng_range(r, 4.0f, 30.0f);
                 continue;
             }
 
             // road-first guarantee: never place a building on a street-level
             // ramp landing pad — skip past the whole pad instead
-            if (on_road_pad(w, x, x + wTry)) {
+            if (on_road_pad(w, x, x + bw)) {
                 // jump to the end of the overlapping pad and retry
                 f32 skipTo = x;
                 for (int i = 0; i < w->roads.padCount; i++) {
                     const Rectangle *p = &w->roads.pads[i];
-                    if (x < p->x + p->width && x + wTry > p->x)
+                    if (x < p->x + p->width && x + bw > p->x)
                         skipTo = nf_maxf(skipTo, p->x + p->width + 4.0f);
                 }
                 x = skipTo + rng_range(r, 4.0f, 30.0f);
@@ -217,18 +277,12 @@ static void gen_buildings(World *w, Rng *r) {
             }
 
             Building *b = &w->buildings[w->buildingCount];
+            memset(b, 0, sizeof(*b));   // deterministic padding bytes
             b->x = x;
-            b->w = wTry;
-            b->h = rng_range(r, NF_BLDG_MIN_H, NF_BLDG_MAX_H) * (0.7f + d->towerChance * 0.4f);
-
-            if (mega) {
-                b->h = rng_range(r, NF_MEGA_MIN_H, NF_MEGA_MAX_H);
-                b->isMega = true;
-                megaDone = true;
-            } else {
-                b->isMega = false;
-            }
-            b->h = nf_clampf(b->h, 260.0f, NF_MEGA_MAX_H);
+            b->w = bw;
+            b->h = nf_clampf(bh, 240.0f, gp->megaMaxH);
+            b->isMega = mega;
+            if (mega) megaDone = true;
             b->y = NF_Y_BUILD_BASE - b->h;
 
             b->district = (u8)di;
@@ -238,26 +292,29 @@ static void gen_buildings(World *w, Rng *r) {
             b->logoSide = rng_chance(r, mega ? 0.9f : 0.12f);
             b->tiers = mega ? 2 : (u8)rng_u32(r, 0, 2);
             b->roofKind = (u8)rng_u32(r, 0, 5);
+            b->shape = shape;
             b->billboardIdx = -1;   // attached by the billboards module later
 
-            x += b->w + rng_range(r, NF_BLDG_GAP_MIN, NF_BLDG_GAP_MAX);
+            x += b->w + rng_range(r, gp->gapMin, gp->gapMax);
             w->buildingCount++;
         }
     }
 }
 
-void world_generate(World *w, u64 seed) {
+void world_generate_ex(World *w, u64 seed, int sceneryIdx) {
     memset(w, 0, sizeof(*w));
     w->seed = seed;
     w->districtCount = NF_DISTRICT_COUNT;
+
+    const SceneryGen *gp = scenery_gen(sceneryIdx);
 
     Rng r;
     rng_seed(&r, seed);
 
     gen_districts(w, &r);
     gen_roads(w);          // road network first ...
-    gen_parallax(w, &r);
-    gen_buildings(w, &r);  // ... buildings fill the free space
+    gen_parallax(w, &r, gp);
+    gen_buildings(w, &r, gp, sceneryIdx);  // ... buildings fill the free space
 
     // shuffle corp ownership so corp order does not correlate with strip order
     for (int i = w->districtCount - 1; i > 0; i--) {
@@ -266,6 +323,10 @@ void world_generate(World *w, u64 seed) {
         w->districts[i].corpIndex = w->districts[j].corpIndex;
         w->districts[j].corpIndex = tmp;
     }
+}
+
+void world_generate(World *w, u64 seed) {
+    world_generate_ex(w, seed, 0);
 }
 
 void world_free(World *w) {

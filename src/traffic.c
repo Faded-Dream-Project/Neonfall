@@ -13,6 +13,7 @@
 
 #include "raylib.h"
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct Car {
     bool active;
@@ -38,19 +39,24 @@ typedef struct LevelDef {
     f32 speedMin, speedMax;
 } LevelDef;
 
-static const LevelDef LEVELS[4] = {
+static const LevelDef LEVELS[5] = {
     { NF_ASPHALT_Y + 4.0f,   25.0f, 4,  120.0f, 260.0f },  // street
     { NF_Y_HIGHWAY_MID + 8.0f, 14.0f, 4, 240.0f, 520.0f }, // highway mid
     { NF_Y_HIGHWAY_TOP + 7.0f, 13.0f, 4, 300.0f, 640.0f }, // highway top
     { NF_Y_SKYLANE_HOVER + 40.0f, 34.0f, 3, 180.0f, 420.0f }, // hover
+    { NF_SOIL_Y + 40.0f,     30.0f, 2,  60.0f, 140.0f }, // harbor water lane
 };
 
-static const struct { f32 len, hgt, hOff; } CARTYPE[5] = {
+static const struct { f32 len, hgt, hOff; } CARTYPE[9] = {
     { 26, 11, 3 },  // sedan
     { 24, 9, 2 },   // sports
     { 46, 15, 5 },  // truck
     { 62, 15, 5 },  // bus
     { 30, 13, 6 },  // hover pod
+    { 52, 18, 8 },  // cargo drone (orbital / harbor)
+    { 128, 24, 4 }, // ferry (harbor water)
+    { 56, 22, 6 },  // ore crawler (foundry)
+    { 42, 15, 5 },  // snowcat (cryo)
 };
 
 static f32 car_len(const Car *c) { return CARTYPE[c->type].len; }
@@ -58,16 +64,38 @@ static f32 car_len(const Car *c) { return CARTYPE[c->type].len; }
 static void spawn_car(Traffic *t, int slot, u32 hash, f32 x, f32 camY) {
     Car *c = &t->cars[slot];
     c->active = true;
-    // level 3 = hover for a fixed share of slots; otherwise spread by hash
-    c->level = (u8)((hash % 100) < 15 ? 3 : (hash >> 8) % 3);
+    // v4: every scenery has its own vehicle population
+    int sc = scenery_current();
+    int pct = (int)(hash % 100);
+    switch (sc) {
+    case 1:   // ORBITAL: hover pods + big cargo drones between the spires
+        c->level = (u8)(pct < 62 ? 3 : (pct < 88 ? 2 : 1));
+        c->type = (u8)(pct < 70 ? 4 : 5);
+        break;
+    case 2:   // FOUNDRY: low heavy traffic, no sky lanes
+        c->level = (u8)(pct < 58 ? 0 : 1);
+        c->type = (u8)(pct < 60 ? 7 : 2);
+        break;
+    case 3:   // CRYO: sparse street traffic, tracked snowcats
+        c->level = 0;
+        c->type = (u8)(pct < 52 ? 8 : 0);
+        break;
+    case 4:   // HARBOR: ferries on the water, cargo drones over it
+        c->level = (u8)(pct < 55 ? 4 : 3);
+        c->type = (u8)(c->level == 4 ? 6 : 5);
+        break;
+    default:  // NEON MEGACITY: the classic mix
+        c->level = (u8)(pct < 15 ? 3 : (hash >> 8) % 3);
+        c->type = (u8)((hash >> 20) % 4u);
+        if (c->level == 3) c->type = 4;
+        break;
+    }
     (void)camY;
     c->lane = (u8)((hash >> 4) % (u32)LEVELS[c->level].lanes);
     c->x = x;
     c->targetSpeed = LEVELS[c->level].speedMin +
         (f32)((hash >> 12) & 255) / 255.0f * (LEVELS[c->level].speedMax - LEVELS[c->level].speedMin);
     c->speed = c->targetSpeed;
-    c->type = (u8)((hash >> 20) % (c->level == 3 ? 4u : 4u)); // 0..3, hover draws pods
-    if (c->level == 3) c->type = 4;
     u32 ch = (hash >> 3) & 7;
     static const Color BODIES[8] = {
         { 200, 205, 215, 255 }, { 40, 44, 58, 255 }, { 90, 30, 40, 255 },
@@ -80,6 +108,10 @@ static void spawn_car(Traffic *t, int slot, u32 hash, f32 x, f32 camY) {
 
 Traffic *traffic_create(void) { return calloc(1, sizeof(Traffic)); }
 void traffic_destroy(Traffic *t) { free(t); }
+void traffic_reset(Traffic *t) {
+    // scenery switch: the whole pool respawns with the new vehicle mix
+    memset(t->cars, 0, sizeof(t->cars));
+}
 
 // direction of a lane: lower half travels +x, upper half -x
 static int lane_dir(const LevelDef *l, int lane) {
@@ -87,6 +119,29 @@ static int lane_dir(const LevelDef *l, int lane) {
 }
 
 static f32 lane_y(const LevelDef *l, int lane) { return l->y + lane * l->laneH; }
+
+// visible-vehicle type histogram (per-scenery structure profiling,
+// --selftest-diff). Returns the total counted.
+int traffic_visible_types(const Traffic *t, const CameraState *cam,
+                          int screenW, int screenH, int out[9]) {
+    memset(out, 0, sizeof(int) * 9);
+    typedef struct { Vector2 origin; f32 zoom; } Vw;
+    Vw view = { { screenW * 0.5f - cam->x * cam->zoom,
+                 screenH * 0.5f - cam->y * cam->zoom }, cam->zoom };
+    int n = 0;
+    for (int i = 0; i < NF_CARS_MAX; i++) {
+        const Car *c = &t->cars[i];
+        if (!c->active) continue;
+        f32 sx = view.origin.x + c->x * view.zoom;
+        if (sx < -80.0f || sx > (f32)screenW + 80.0f) continue;
+        f32 sy = view.origin.y + lane_y(&LEVELS[c->level], c->lane) * view.zoom;
+        if (sy < -60.0f || sy > (f32)screenH + 60.0f) continue;
+        if (c->type < 9) { out[c->type]++; n++; }
+    }
+    return n;
+}
+
+
 
 void traffic_update(Traffic *t, const World *w, const CameraState *cam,
                     int screenW, int screenH, f32 dt) {
@@ -192,6 +247,88 @@ void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
             DrawRectangle((int)(sx + sw * 0.2f), (int)(sy + sh + 1),
                           (int)(sw * 0.6f), (int)(2.5f * z + 0.5f),
                           nf_fade((Color){ 120, 220, 255, 255 }, (u8)(160 * night)));
+            continue;
+        }
+        if (c->level == 4) {
+            // water traffic: ferry hull, cabin, wake
+            Color hull = scenery_remap_car((Color){ 60, 74, 88, 255 });
+            DrawTriangle((Vector2){ sx, sy + sh },
+                         (Vector2){ sx + sw, sy + sh },
+                         (Vector2){ sx + sw * 0.78f, sy }, hull);
+            DrawTriangle((Vector2){ sx, sy + sh },
+                         (Vector2){ sx + sw * 0.78f, sy },
+                         (Vector2){ sx + sw * 0.22f, sy }, hull);
+            DrawRectangle((int)(sx + sw * 0.30f), (int)(sy - 8.0f * z),
+                          (int)(sw * 0.40f), (int)(8.0f * z) + 1,
+                          scenery_remap_car((Color){ 90, 110, 126, 255 }));
+            if (z >= 0.5f) {
+                Color win = nf_fade((Color){ 255, 224, 160, 255 },
+                                    (u8)(210 * night));
+                for (int k = 0; k < 5; k++)
+                    DrawRectangle((int)(sx + sw * (0.14f + k * 0.16f)),
+                                  (int)(sy + sh * 0.35f),
+                                  (int)(4.0f * z) + 1, (int)(3.0f * z) + 1, win);
+            }
+            // wake
+            DrawLine((int)(sx - 26.0f * z), (int)(sy + sh + 2),
+                     (int)sx, (int)(sy + sh + 2),
+                     nf_fade((Color){ 210, 235, 245, 255 }, 120));
+            DrawLine((int)(sx + sw), (int)(sy + sh + 2),
+                     (int)(sx + sw + 26.0f * z), (int)(sy + sh + 2),
+                     nf_fade((Color){ 210, 235, 245, 255 }, 120));
+            continue;
+        }
+        if (c->type == 5) {
+            // cargo drone: wide body, 4 rotor pods, running lights
+            DrawRectangle((int)sx, (int)sy, (int)sw + 1, (int)sh + 1, bodyCol);
+            DrawRectangle((int)(sx + sw * 0.1f), (int)(sy - 6.0f * z),
+                          (int)(sw * 0.8f), (int)(6.0f * z) + 1,
+                          (Color){ 22, 28, 40, 255 });
+            for (int k = 0; k < 4; k++) {
+                f32 px = sx + sw * (0.06f + k * 0.30f);
+                DrawRectangle((int)px, (int)(sy + sh + 1),
+                              (int)(7.0f * z) + 1, (int)(2.0f * z) + 1,
+                              (Color){ 30, 34, 46, 255 });
+                DrawCircle((int)(px + 3 * z), (int)(sy + sh + 2), 2.0f * z + 1,
+                           nf_fade((Color){ 140, 220, 255, 255 },
+                                   (u8)(120 * night)));
+            }
+            DrawRectangle((int)(sx + sw * 0.45f), (int)(sy + sh + 3),
+                         (int)(sw * 0.12f) + 1, (int)(5.0f * z) + 1,
+                         nf_fade((Color){ 255, 120, 60, 255 },
+                                 (u8)(200 * night)));
+            continue;
+        }
+        if (c->type == 7) {
+            // ore crawler: boxy hull, exhaust stack, heavy wheels
+            DrawRectangle((int)sx, (int)sy, (int)sw + 1, (int)sh + 1, bodyCol);
+            DrawRectangle((int)(sx + sw * 0.12f), (int)(sy - 4.0f * z),
+                          (int)(sw * 0.5f), (int)(5.0f * z) + 1,
+                          (Color){ 24, 26, 32, 255 });
+            DrawRectangle((int)(sx + sw * 0.78f), (int)(sy - 12.0f * z),
+                          (int)(5.0f * z) + 1, (int)(12.0f * z) + 1,
+                          (Color){ 40, 36, 30, 255 });
+            for (int k = 0; k < 3; k++)
+                DrawCircle((int)(sx + sw * (0.16f + k * 0.3f)),
+                           (int)(sy + sh + 1), nf_maxf(2.0f, 4.5f * z),
+                           (Color){ 22, 24, 30, 255 });
+            // hazard beacon
+            bool on = fmodf(time * 2.0f + (c->bob * 9.0f), 1.0f) < 0.5f;
+            DrawRectangle((int)(sx + sw * 0.60f), (int)(sy - 6.0f * z), 3, 3,
+                          on ? (Color){ 255, 170, 60, 235 }
+                             : (Color){ 120, 80, 30, 120 });
+            continue;
+        }
+        if (c->type == 8) {
+            // snowcat: track strip + warm cabin
+            DrawRectangle((int)sx, (int)(sy + sh * 0.5f), (int)sw + 1,
+                          (int)(sh * 0.5f) + 1, (Color){ 40, 44, 54, 255 });
+            DrawRectangle((int)(sx + sw * 0.1f), (int)sy,
+                          (int)(sw * 0.8f), (int)(sh * 0.55f) + 1, bodyCol);
+            DrawRectangle((int)(sx + sw * 0.16f), (int)(sy + 2.0f * z),
+                          (int)(sw * 0.3f), (int)(3.0f * z) + 1,
+                          nf_fade((Color){ 255, 220, 150, 255 },
+                                  (u8)(220 * night)));
             continue;
         }
 

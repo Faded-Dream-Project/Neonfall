@@ -9,6 +9,7 @@
 // ---------------------------------------------------------------------------
 #include "buildings.h"
 #include "environment.h"
+#include "scenery_gen.h"
 #include "scenery.h"
 #include "stats.h"
 #include "raylib.h"
@@ -196,6 +197,289 @@ static void draw_neon(const Building *b, const Tier *tiers, int nTiers,
     }
 }
 // ---------------------------------------------------------------------------
+// v4 SHAPE BODIES: each scenery's skyline character. Called INSTEAD of the
+// tiered facade for silhouette shapes (stalks, stacks, domes, spires); the
+// boxy shapes (refinery, water tower, container block) still use the tier
+// facade and add their flavor on top (see draw_shape_tops).
+//
+// Budget: every shape stays under ~24 primitives.
+static void draw_shape_body(const Building *b, const District *d, const Tier *t,
+                            f32 time, const Env *env, f32 dl, const View *v) {
+    f32 zoom = v->zoom;
+    f32 x0 = vx(v, t->x), wT = t->w * zoom, hT = t->h * zoom;
+    f32 yBase = vy(v, t->y + t->h), yTop = vy(v, t->y);
+    f32 cx = x0 + wT * 0.5f;
+    (void)d;
+
+    switch (b->shape) {
+    case BSHAPE_STALK_DISC:
+    case BSHAPE_STALK_RING: {
+        // thin stalk + disc / ring crown
+        f32 stalkW = nf_maxf(3.0f, wT * 0.55f);
+        Color stalk = scenery_remap_facade((Color){ 168, 182, 196, 255 });
+        DrawRectangle((int)(cx - stalkW * 0.5f), (int)yTop,
+                      (int)stalkW + 1, (int)(yBase - yTop), stalk);
+        // stalk light strip
+        f32 lt = (0.55f + 0.45f * env->windows) * dl;
+        DrawRectangle((int)(cx - stalkW * 0.5f), (int)yTop,
+                      (int)nf_maxf(1.0f, stalkW * 0.18f),
+                      (int)(yBase - yTop),
+                      nf_fade((Color){ 200, 245, 255, 255 }, (u8)(120 * lt)));
+        // skybridge stubs every ~500px
+        for (f32 ly = t->y + 260.0f; ly < t->y + t->h - 160.0f; ly += 520.0f) {
+            DrawRectangle((int)(cx - 90.0f * zoom), (int)vy(v, ly),
+                          (int)(180.0f * zoom), (int)nf_maxf(2.0f, 5.0f * zoom),
+                          nf_fade(stalk, 190));
+        }
+        f32 r = wT * 0.5f + 34.0f * zoom;   // crown wider than the stalk
+        if (b->shape == BSHAPE_STALK_DISC) {
+            Color glass = scenery_remap_facade((Color){ 205, 225, 232, 255 });
+            DrawEllipse((int)cx, (int)(yTop + r * 0.35f), (int)r,
+                        (int)(r * 0.42f), glass);
+            // window dots along the disc
+            if (zoom >= 0.5f && env->windows > 0.15f) {
+                Color wc = nf_fade((Color){ 160, 245, 235, 255 },
+                                   (u8)(215 * env->windows * dl));
+                int dots = (int)(r / (7.0f * zoom));
+                if (dots > 26) dots = 26;
+                for (int k = 0; k < dots; k++) {
+                    f32 a = (k + 0.5f) / (f32)dots * PI;
+                    DrawRectangle((int)(cx - cosf(a) * r * 0.9f),
+                                  (int)(yTop + r * 0.35f - sinf(a) * r * 0.34f),
+                                  (int)nf_maxf(1, (int)(2.4f * zoom)),
+                                  (int)nf_maxf(1, (int)(3.4f * zoom)), wc);
+                }
+            }
+        } else {
+            // open ring crown
+            Color ring = scenery_remap_facade((Color){ 190, 236, 244, 255 });
+            DrawCircleLines((int)cx, (int)(yTop + r * 0.6f), (int)r, ring);
+            DrawCircleLines((int)cx, (int)(yTop + r * 0.6f),
+                            (int)(r * 0.8f), nf_fade(ring, 130));
+            // slowly rotating hub light
+            f32 a = time * 0.4f + (b->seed % 97);
+            DrawRectangle((int)(cx + cosf(a) * r * 0.9f) - 1,
+                          (int)(yTop + r * 0.6f + sinf(a) * r * 0.9f) - 1,
+                          (int)nf_maxf(2, (int)(3.0f * zoom)),
+                          (int)nf_maxf(2, (int)(3.0f * zoom)),
+                          nf_fade((Color){ 120, 230, 255, 255 },
+                                  (u8)(235 * env->neon * dl)));
+        }
+        break;
+    }
+    case BSHAPE_STACK: {
+        // tapering smokestack with hazard bands, beacon and smoke
+        f32 wTop = nf_maxf(2.5f, wT * 0.62f);
+        Color body = scenery_remap_facade((Color){ 88, 62, 44, 255 });
+        DrawTriangle((Vector2){ x0, yBase }, (Vector2){ x0 + wT, yBase },
+                     (Vector2){ cx + wTop * 0.5f, yTop }, body);
+        DrawTriangle((Vector2){ x0, yBase }, (Vector2){ cx + wTop * 0.5f, yTop },
+                     (Vector2){ cx - wTop * 0.5f, yTop }, body);
+        // hazard bands
+        for (int k = 0; k < 3; k++) {
+            f32 by = t->y + t->h * (0.25f + k * 0.22f);
+            f32 bw = nf_lerpf(wT, wTop, 0.25f + k * 0.22f);
+            DrawRectangle((int)(cx - bw * 0.5f), (int)vy(v, by),
+                          (int)bw, (int)nf_maxf(1.0f, 6.0f * zoom),
+                          nf_fade((Color){ 210, 140, 50, 255 }, 160));
+        }
+        // red aviation beacon
+        bool on = fmodf(time * 0.9f + (b->seed % 31) * 0.37f, 1.8f) < 0.8f;
+        if (on)
+            DrawCircle((int)cx, (int)(yTop - 3), nf_maxf(2.0f, 3.2f * zoom),
+                       nf_fade((Color){ 255, 60, 40, 255 },
+                               (u8)(235 * env->neon * dl)));
+        // drifting smoke (stateless rise from the seed + time)
+        if (zoom >= 0.4f)
+            for (int k = 0; k < 3; k++) {
+                f32 ph = fmodf(time * 0.10f + (b->seed % 13) * 0.33f + k * 0.37f, 1.0f);
+                f32 sr = (7.0f + ph * 26.0f) * zoom;
+                DrawCircle((int)(cx + sinf(time * 0.7f + k * 2.1f) * 9.0f * zoom),
+                           (int)(yTop - ph * 120.0f * zoom), sr,
+                           nf_fade((Color){ 70, 60, 54, 255 },
+                                   (u8)(90 * (1.0f - ph))));
+            }
+        break;
+    }
+    case BSHAPE_COOLING: {
+        // cooling tower: waist silhouette + steam plume
+        f32 wWaist = wT * 0.62f, wMouth = wT * 0.86f;
+        f32 yWaist = yBase - hT * 0.42f;
+        Color body = scenery_remap_facade((Color){ 96, 84, 72, 255 });
+        DrawTriangle((Vector2){ x0, yBase },
+                     (Vector2){ x0 + (wT - wWaist) * 0.5f, yWaist },
+                     (Vector2){ cx - wWaist * 0.5f, yWaist }, body);
+        DrawTriangle((Vector2){ x0, yBase }, (Vector2){ cx - wWaist * 0.5f, yWaist },
+                     (Vector2){ cx - wWaist * 0.5f, yWaist }, body);
+        DrawTriangle((Vector2){ x0 + wT, yBase },
+                     (Vector2){ x0 + wT - (wT - wWaist) * 0.5f, yWaist },
+                     (Vector2){ cx + wWaist * 0.5f, yWaist }, body);
+        // upper cone (mouth wider than waist)
+        DrawTriangle((Vector2){ cx - wWaist * 0.5f, yWaist },
+                     (Vector2){ cx - wMouth * 0.5f, yTop },
+                     (Vector2){ cx + wMouth * 0.5f, yTop }, body);
+        DrawTriangle((Vector2){ cx - wWaist * 0.5f, yWaist },
+                     (Vector2){ cx + wMouth * 0.5f, yTop },
+                     (Vector2){ cx + wWaist * 0.5f, yWaist }, body);
+        // vertical ribs
+        if (zoom >= 0.5f)
+            for (int k = -2; k <= 2; k++)
+                DrawLine((int)(cx + k * wT * 0.16f), (int)yBase,
+                         (int)(cx + k * wWaist * 0.24f), (int)yTop,
+                         nf_fade(BLACK, 70));
+        // steam plume
+        for (int k = 0; k < 3; k++) {
+            f32 ph = fmodf(time * 0.12f + (b->seed % 17) * 0.41f + k * 0.31f, 1.0f);
+            DrawCircle((int)(cx + sinf(time * 0.5f + k * 1.7f) * 12.0f * zoom),
+                       (int)(yTop - ph * 150.0f * zoom),
+                       (9.0f + ph * 30.0f) * zoom,
+                       nf_fade((Color){ 200, 195, 188, 255 },
+                               (u8)(80 * (1.0f - ph))));
+        }
+        break;
+    }
+    case BSHAPE_DOME: {
+        // giant glass dome: shell + lit interior with tiny buildings
+        f32 r = wT * 0.5f;
+        Color shell = scenery_remap_facade((Color){ 176, 205, 224, 255 });
+        DrawCircle((int)cx, (int)(yBase - r), (int)r, shell);
+        DrawCircle((int)cx, (int)(yBase - r), (int)(r * 0.97f),
+                   nf_lerp_color(shell, BLACK, 0.45f));
+        // interior: tiny lit buildings (deterministic from the seed)
+        f32 lt = env->windows * dl;
+        if (zoom >= 0.4f) {
+            for (int k = 0; k < 9; k++) {
+                u32 hsh = nf_hash_u32(b->seed + (u32)k * 2654435761u);
+                f32 bx = cx + (((hsh & 63) - 32) / 32.0f) * r * 0.72f;
+                f32 bh = (14.0f + (hsh >> 8 & 63) * 0.45f) * zoom;
+                f32 bw = (8.0f + (hsh >> 14 & 15) * 0.6f) * zoom;
+                DrawRectangle((int)bx, (int)(yBase - bh), (int)bw + 1,
+                              (int)bh + 1,
+                              nf_fade((Color){ 255, 236, 190, 255 },
+                                      (u8)(150 * lt)));
+            }
+        }
+        // glass shine arc + meridian ribs
+        DrawCircleLines((int)cx, (int)(yBase - r), (int)(r * 0.99f),
+                        nf_fade((Color){ 225, 245, 255, 255 }, (u8)(170 * lt)));
+        if (zoom >= 0.5f)
+            for (int k = -1; k <= 1; k++)
+                DrawLine((int)(cx + k * r * 0.55f), (int)(yBase - r * 0.1f),
+                         (int)(cx + k * r * 0.30f), (int)(yBase - r * 1.9f),
+                         nf_fade((Color){ 220, 240, 252, 255 }, (u8)(110 * lt)));
+        // base ring
+        DrawRectangle((int)(cx - r), (int)yBase - (int)nf_maxf(2.0f, 6.0f * zoom),
+                      (int)wT + 1, (int)nf_maxf(2.0f, 6.0f * zoom),
+                      scenery_remap_facade((Color){ 120, 128, 140, 255 }));
+        break;
+    }
+    case BSHAPE_ICE_SPIRE: {
+        // hex ice spire with a bright edge
+        Color ice = scenery_remap_facade((Color){ 198, 222, 240, 255 });
+        Vector2 p0 = { cx - wT * 0.5f, yBase };
+        Vector2 p1 = { cx - wT * 0.34f, yTop + hT * 0.10f };
+        Vector2 p2 = { cx + wT * 0.34f, yTop + hT * 0.10f };
+        Vector2 p3 = { cx + wT * 0.5f, yBase };
+        Vector2 tip = { cx, yTop };
+        DrawTriangle(p0, p1, tip, ice);
+        DrawTriangle(p1, p2, tip, nf_lerp_color(ice, BLACK, 0.18f));
+        DrawTriangle(p2, p3, tip, nf_lerp_color(ice, BLACK, 0.34f));
+        DrawTriangle(p0, p3, p2, ice);
+        // bright left edge + window dots
+        DrawLineEx((Vector2){ p0.x, p0.y }, tip, nf_maxf(1.0f, 2.2f * zoom),
+                   nf_fade((Color){ 235, 248, 255, 255 },
+                           (u8)(190 * (0.4f + 0.6f * env->windows))));
+        if (zoom >= 0.5f && env->windows > 0.15f) {
+            Color wc = nf_fade((Color){ 190, 235, 255, 255 },
+                               (u8)(210 * env->windows * dl));
+            for (int k = 0; k < 6; k++) {
+                u32 hsh = nf_hash_u32(b->seed + (u32)k * 917u);
+                f32 fy = t->y + t->h * (0.2f + ((hsh & 31) / 31.0f) * 0.7f);
+                f32 fw = wT * (0.5f - fy * 0.0f);
+                DrawRectangle((int)(cx - fw * 0.2f + ((hsh >> 5 & 15) - 8) * zoom),
+                              (int)vy(v, fy), (int)nf_maxf(1.0f, 3.0f * zoom),
+                              (int)nf_maxf(1.0f, 4.0f * zoom), wc);
+            }
+        }
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+// flavor on top of the boxy shapes (drawn after the tier facade)
+static void draw_shape_tops(const Building *b, const Tier *top, f32 time,
+                            const Env *env, f32 dl, const View *v) {
+    f32 zoom = v->zoom;
+    (void)env;
+    switch (b->shape) {
+    case BSHAPE_REFINERY: {
+        // roof pipe rack + tanks + a flare stack
+        f32 rx = top->x, rw = top->w, ry = top->y;
+        for (int k = 0; k < 3; k++)
+            DrawRectangle((int)vx(v, rx + 6), (int)vy(v, ry - 10.0f - k * 7.0f),
+                          (int)(rw * zoom * 0.94f),
+                          (int)nf_maxf(1.0f, 4.5f * zoom),
+                          scenery_remap_facade((Color){ 96, 72, 50, 255 }));
+        u32 hsh = nf_hash_u32(b->seed + 77u);
+        if ((hsh & 3) != 0) {
+            f32 tw = 26.0f + (hsh & 15);
+            DrawRectangle((int)vx(v, rx + rw * 0.15f), (int)vy(v, ry - 34.0f),
+                          (int)(tw * zoom), (int)(26.0f * zoom),
+                          scenery_remap_facade((Color){ 110, 88, 62, 255 }));
+            DrawRectangle((int)vx(v, rx + rw * 0.15f + tw * 0.35f),
+                          (int)vy(v, ry - 46.0f), (int)(tw * 0.3f * zoom),
+                          (int)(12.0f * zoom),
+                          scenery_remap_facade((Color){ 130, 104, 74, 255 }));
+        }
+        if (dl > 0.4f && zoom >= 0.45f) {
+            // flare: a flickering flame
+            f32 fx = vx(v, rx + rw * 0.8f);
+            f32 fy = vy(v, ry - 26.0f);
+            f32 fl = 0.6f + 0.4f * sinf(time * 9.0f + (b->seed % 31));
+            DrawCircle((int)fx, (int)(fy - 4.0f * zoom), 3.5f * zoom * fl,
+                       (Color){ 255, 150, 40, 170 });
+            DrawCircle((int)fx, (int)(fy - 7.0f * zoom), 5.5f * zoom * fl,
+                       (Color){ 255, 90, 20, 70 });
+        }
+        break;
+    }
+    case BSHAPE_CRANE_BLDG: {
+        // container stripes: colored box rows
+        static const Color BOX[5] = {
+            { 168, 72, 48, 255 }, { 72, 108, 138, 255 }, { 156, 138, 60, 255 },
+            { 96, 128, 96, 255 }, { 140, 88, 120, 255 },
+        };
+        if (zoom < 0.45f) break;
+        for (int row = 0; row < 3; row++) {
+            f32 cy2 = top->y + 8.0f + row * 16.0f;
+            for (f32 cxx = top->x + 8.0f; cxx < top->x + top->w - 24.0f; cxx += 26.0f) {
+                u32 hsh = nf_hash_u32(b->seed + (u32)(cxx * 0.13f) + row * 31u);
+                if (((hsh >> 3) & 3) == 0) continue;
+                DrawRectangle((int)vx(v, cxx), (int)vy(v, cy2),
+                              (int)(22.0f * zoom), (int)(13.0f * zoom),
+                              nf_fade(BOX[hsh % 5], 235));
+            }
+        }
+        break;
+    }
+    case BSHAPE_WATER_TOWER: {
+        // pier legs sinking into the water (harbor)
+        Color pier = scenery_remap_facade((Color){ 70, 66, 62, 255 });
+        for (int k = 0; k < 3; k++) {
+            f32 px = top->x + top->w * (0.2f + k * 0.3f);
+            DrawRectangle((int)vx(v, px), (int)vy(v, NF_Y_BUILD_BASE),
+                          (int)nf_maxf(2.0f, 8.0f * zoom),
+                          (int)(52.0f * zoom), pier);
+        }
+        break;
+    }
+    default:
+        break;
+    }
+}
+// ---------------------------------------------------------------------------
 // Corp logo on the facade (megatowers: big center mark; others: small corner).
 static void draw_logo(const Building *b, const World *w, const Env *env, f32 dl,
                       f32 zoom, const View *v) {
@@ -207,6 +491,61 @@ static void draw_logo(const Building *b, const World *w, const Env *env, f32 dl,
     corps_draw_logo(d->corpIndex, vx(v, cx), vy(v, cy), size,
                     nf_fade(corps_get(d->corpIndex)->primary, (u8)(235.0f * env->neon * dl)), env->neon);
 }
+// ---------------------------------------------------------------------------
+// FOUNDRY pipe bridges: horizontal pipe runs connecting neighboring
+// refinery/cooling buildings across their (narrow) gaps. Deterministic per
+// pair seed; skipped for stacks and domes.
+void buildings_draw_pipes(const World *w, const CameraState *cam,
+                           int screenW, int screenH, f32 time) {
+    if (scenery_current() != 2) return;
+    WorldRect vis = cam_visible_rect(cam, NF_PARALLAX_MAIN, screenW, screenH);
+    f32 x0 = vis.x - 120.0f, x1 = vis.x + vis.w + 120.0f;
+    View view = { { screenW * 0.5f - cam->x * cam->zoom,
+                    screenH * 0.5f - cam->y * cam->zoom }, cam->zoom };
+    const View *v = &view;
+    f32 zoom = cam->zoom;
+
+    int lo = 0, hi = w->buildingCount;
+    while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        if (w->buildings[mid].x + 900.0f < x0) lo = mid + 1;
+        else hi = mid;
+    }
+    for (int i = lo; i + 1 < w->buildingCount; i++) {
+        const Building *a = &w->buildings[i];
+        const Building *b = &w->buildings[i + 1];
+        if (a->x > x1) break;
+        if (a->shape == BSHAPE_STACK || b->shape == BSHAPE_STACK) continue;
+        if (a->shape == BSHAPE_DOME || b->shape == BSHAPE_DOME) continue;
+        f32 gap = b->x - (a->x + a->w);
+        if (gap < 8.0f || gap > 220.0f) continue;
+        f32 hMin = nf_maxf(a->y, b->y);
+        if (hMin > NF_Y_BUILD_BASE - 120.0f) continue;   // too low to matter
+        u32 hsh = nf_hash_u32(a->seed ^ b->seed);
+        if ((hsh & 3) == 0) continue;                    // not every gap
+        Color pipe = (Color){ 84, 64, 46, 255 };
+        for (int k = 0; k < 3; k++) {
+            f32 py = hMin + 90.0f + k * 46.0f + (hsh >> (4 + k * 3) & 7) * 9.0f;
+            if (py > NF_Y_BUILD_BASE - 60.0f) break;
+            DrawRectangle((int)vx(v, a->x + a->w - 6.0f), (int)vy(v, py),
+                          (int)((gap + 12.0f) * zoom),
+                          (int)nf_maxf(2.0f, 7.0f * zoom), pipe);
+            DrawRectangle((int)vx(v, a->x + a->w + gap * 0.5f), (int)vy(v, py - 3.0f),
+                          (int)nf_maxf(2.0f, 9.0f * zoom),
+                          (int)nf_maxf(2.0f, 13.0f * zoom), pipe);
+        }
+        // a valve wheel blinking on some bridges
+        if ((hsh & 7) == 1) {
+            f32 vy2 = hMin + 130.0f;
+            bool on = fmodf(time * 1.1f + (hsh & 15) * 0.4f, 1.8f) < 0.8f;
+            DrawCircle((int)vx(v, a->x + a->w + gap * 0.5f), (int)vy(v, vy2),
+                       nf_maxf(2.0f, 4.0f * zoom),
+                       on ? (Color){ 255, 140, 60, 235 }
+                          : (Color){ 110, 60, 30, 120 });
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Main entry.
 void buildings_draw(const World *w, const CameraState *cam, int screenW, int screenH,
@@ -235,6 +574,28 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
         Tier tiers[3];
         int nTiers = build_tiers(b, tiers, 3);
         if (nTiers == 0) continue;
+        f32 dl = env->districtLight[b->district];
+
+        // v4 shape bodies: silhouette shapes replace the tiered facade
+        if (b->shape == BSHAPE_STALK_DISC || b->shape == BSHAPE_STALK_RING ||
+            b->shape == BSHAPE_STACK || b->shape == BSHAPE_COOLING ||
+            b->shape == BSHAPE_DOME || b->shape == BSHAPE_ICE_SPIRE) {
+            draw_shape_body(b, d, &tiers[0], time, env, dl, v);
+            // foundation: the shape visibly stands on the ground
+            {
+                f32 fy = NF_Y_BUILD_BASE;
+                f32 fh = 155.0f;
+                DrawRectangle((int)vx(v, b->x + 3.0f), (int)vy(v, fy),
+                              (int)((b->w - 6.0f) * zoom), (int)(fh * zoom + 1.0f),
+                              (Color){ 30, 27, 33, 255 });
+                DrawRectangle((int)vx(v, b->x - 4.0f), (int)vy(v, fy + fh - 16.0f),
+                              (int)((b->w + 8.0f) * zoom), (int)(16.0f * zoom + 1.0f),
+                              (Color){ 38, 34, 41, 255 });
+            }
+            draw_logo(b, w, env, dl, zoom, v);
+            continue;
+        }
+
         // Aerial perspective: each building takes a little of the horizon
         // color, a different amount per building so the row reads as
         // staggered depths instead of one flat slab wall. Fog raises it.
@@ -347,7 +708,6 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
                           (int)((b->w + 8.0f) * zoom), (int)(16.0f * zoom + 1.0f),
                           (Color){ 38, 34, 41, 255 });
         }
-        f32 dl = env->districtLight[b->district];
         for (int t = 0; t < nTiers; t++) {
             draw_windows(b, &tiers[t], d, time, env, dl, zoom, v);
         }
@@ -384,6 +744,7 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
             DrawCircle((int)fx, (int)(fy - 6.0f), 5.5f * zoom * fl,
                        (Color){ 255, 90, 20, 70 });
         }
+        draw_shape_tops(b, &tiers[nTiers - 1], time, env, dl, v);
         draw_logo(b, w, env, dl, zoom, v);
     }
 }

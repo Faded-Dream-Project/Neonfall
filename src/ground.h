@@ -15,8 +15,16 @@
 struct Env;
 
 // Soil, rock strata, pipe runs, service tunnels with sewer lights —
-// everything below the asphalt down to the bottom of the world.
+// everything below the asphalt down to the bottom of the world. The strata
+// themselves are per-scenery (deep water, frozen lake, acid slag, clouds).
 void ground_draw_back(const World *w, const CameraState *cam,
                       int screenW, int screenH, f32 time, const struct Env *env);
+
+// Per-scenery waterfront / street-level props drawn AFTER the roads and
+// buildings (harbor cranes, container stacks, the lighthouse with its
+// sweeping beam; foundry pipe bridges are in buildings.c). Only the
+// sceneries that own them draw anything.
+void ground_draw_props(const World *w, const CameraState *cam,
+                       int screenW, int screenH, f32 time, const struct Env *env);
 
 #endif // NF_GROUND_H

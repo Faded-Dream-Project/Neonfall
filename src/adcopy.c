@@ -270,6 +270,29 @@ static const AdSlogan SLOGANS[] = {
     { 6, "THINK IT OVER" },   { 7, "EAT IT EVERY DAY" },
     { 8, "FEEL IT TODAY" },   { 8, "BUY IT ALL NOW" },
     { 8, "SMILE FOR CASH" },  { 8, "SLEEP IN STYLE" },
+    // more <=4-letter-word slogans: posters and banners draw from one pool,
+    // and one view can host a dozen of them
+    { 0, "LOCK UP THE DAY" }, { 0, "HOLD THE WALL" },
+    { 1, "SUN ON TAP NOW" },  { 1, "BUY A BOX OF SUN" },
+    { 2, "IRON ALL THE WAY" }, { 2, "POUR IT ALL ON" },
+    { 3, "PAY UP ALL WEEK" },
+    { 4, "GROW A NEW YOU" },  { 4, "GROW IT YOUR WAY" },
+    { 5, "LIVE UP ON HIGH" }, { 5, "UP UP AND AWAY" },
+    { 6, "SYNC UP ALL DAY" }, { 6, "GET IN THE LOOP" },
+    { 7, "EAT IT ALL DAY" },  { 7, "FARM IT UP HIGH" },
+    { 8, "BUY NOW, PAY UP" }, { 8, "FEEL IT, LIVE IT" },
+    { 8, "BUY IT, LIVE IT" },
+    // ultra-short taglines: the narrowest sign panels need a choice of
+    // fitting lines or they would repeat one line forever
+    { 0, "We watch. 24/7." },
+    { 1, "Sun in a can." },
+    { 2, "We pour. Daily." },
+    { 3, "Pay up, light up." },
+    { 4, "Grow new parts." },
+    { 5, "The view, daily." },
+    { 6, "Think faster." },
+    { 7, "Eat the building." },
+    { 8, "Now 12% food." },
 };
 #define SLOGAN_COUNT ((int)(sizeof(SLOGANS) / sizeof(SLOGANS[0])))
 
@@ -311,7 +334,28 @@ static void pool_build(AdPool *p, int district, u8 corp, const void *table,
     }
 }
 
+#define PICK_RING 10
+static u16 s_ring[NF_DISTRICT_COUNT][PICK_RING];
+static int s_ringHead[NF_DISTRICT_COUNT];
+
+static bool in_ring(int d, int idx) {
+    for (int i = 0; i < PICK_RING; i++)
+        if (s_ring[d][i] == (u16)idx) return true;
+    return false;
+}
+
+static void ring_push(int d, int idx) {
+    s_ring[d][s_ringHead[d]] = (u16)idx;
+    s_ringHead[d] = (s_ringHead[d] + 1) % PICK_RING;
+}
+
+static void ring_clear(void) {
+    memset(s_ring, 0, sizeof(s_ring));
+    memset(s_ringHead, 0, sizeof(s_ringHead));
+}
+
 void adcopy_init(u64 seed, const u8 *corpOfDistrict, int districtCount) {
+    ring_clear();
     for (int d = 0; d < districtCount && d < NF_DISTRICT_COUNT; d++) {
         u8 corp = corpOfDistrict[d] < NF_AD_CORP_COUNT ? corpOfDistrict[d] : 0;
         pool_build(&s_linePool[d], d, corp, MESSAGES, MSG_COUNT,
@@ -375,24 +419,28 @@ static f32 msg_width(const AdMessage *m, f32 fs, bool taglineOnly) {
 
 // core picker: scan the pool round-robin for the first fitting entry
 // (non-fitting entries are skipped without being consumed, so narrow panels
-// never burn the pool). If nothing fits, consume the narrowest of the next
-// POOL_FALLBACK entries — rotating, so consecutive fallbacks (which shrink
-// to fit at draw time) still give different lines.
+// never burn the pool). The last PICK_RING picks of a district are excluded
+// — generation is x-ordered, so "recent" means "nearby": within one zoom-1
+// view (~20 picks) a line can appear at most twice.
 static int s_skips = 0;   // diagnostics: panels skipped because no line fit
+
+
 static const AdMessage *pick_line(int d, f32 maxW, f32 fs, bool taglineOnly) {
     if (d < 0 || d >= NF_DISTRICT_COUNT) d = 0;
     AdPool *p = &s_linePool[d];
     if (p->count == 0) return &MESSAGES[0];
     for (int try = 0; try < p->count; try++) {
         int idx = (p->cursor + try) % p->count;
+        if (in_ring(d, idx)) continue;
         const AdMessage *m = &MESSAGES[p->order[idx]];
         if (msg_width(m, fs, taglineOnly) <= maxW) {
+            ring_push(d, idx);
             p->cursor = (idx + 1) % p->count;   // consume (round-robin)
             return m;
         }
     }
-    // nothing fits: the caller skips the panel — an ad whose text would be
-    // shrunk below readability is worse than no ad at all
+    // every fitting line was served within the last PICK_RING picks: skip
+    // the panel rather than show a third copy of a message in one view
     s_skips++;
     return NULL;
 }
@@ -452,16 +500,18 @@ const AdSlogan *ad_slogan_for_px(int d, f32 maxWordW, f32 maxStackH, f32 fs) {
     if (p->count == 0) return &SLOGANS[0];
     for (int try = 0; try < p->count; try++) {
         int idx = (p->cursor + try) % p->count;
-        const AdSlogan *s = &SLOGANS[p->order[idx]];
-        int words = slogan_words(s);
-        if (strlen(s->words) < 12) continue;   // 12+ char rule, belt & braces
-        if (slogan_word_w(s, fs) <= maxWordW &&
+        if (in_ring(d, 1000 + idx)) continue;   // slogans share the ring
+        const AdSlogan *sl = &SLOGANS[p->order[idx]];
+        int words = slogan_words(sl);
+        if (strlen(sl->words) < 12) continue;   // 12+ char rule, belt & braces
+        if (slogan_word_w(sl, fs) <= maxWordW &&
             (f32)words * fs * 1.18f <= maxStackH) {
+            ring_push(d, 1000 + idx);
             p->cursor = (idx + 1) % p->count;
-            return s;
+            return sl;
         }
     }
-    // nothing fits: the caller skips the banner
+    // nothing fits (or everything fitting was served nearby): skip the panel
     s_skips++;
     return NULL;
 }

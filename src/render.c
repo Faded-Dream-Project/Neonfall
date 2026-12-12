@@ -7,6 +7,7 @@
 #include "render.h"
 
 #include "app.h"
+#include "scenery_gen.h"
 #include "sky.h"
 #include "ground.h"
 #include "stats.h"
@@ -63,7 +64,86 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
         int sw = (int)(it->w * zoom) + 1;
         int sh = (int)(it->h * zoom) + 1;
         Color colBot = nf_lerp_color(col, env->sky[2], nf_clampf(haze, 0.0f, 0.85f));
-        DrawRectangleGradientV(sx, sy, sw, sh, col, colBot);
+        u8 kk = it->kind & 0x7f;   // mega variants keep their base kind
+        switch (kk) {
+        case SILK_STACK: {
+            // smokestack: taper to the top, wider base skirt
+            f32 cx = (f32)sx + sw * 0.5f;
+            f32 wTop = sw * 0.6f;
+            DrawTriangle((Vector2){ (f32)sx, (f32)(sy + sh) },
+                         (Vector2){ (f32)(sx + sw), (f32)(sy + sh) },
+                         (Vector2){ cx + wTop * 0.5f, (f32)sy }, col);
+            DrawTriangle((Vector2){ (f32)sx, (f32)(sy + sh) },
+                         (Vector2){ cx + wTop * 0.5f, (f32)sy },
+                         (Vector2){ cx - wTop * 0.5f, (f32)sy }, colBot);
+            break;
+        }
+        case SILK_COOLING: {
+            // cooling tower: waist silhouette
+            f32 cx = (f32)sx + sw * 0.5f;
+            f32 wW = sw * 0.66f, wM = sw * 0.92f;
+            f32 yW = (f32)(sy + sh * 0.45f);
+            DrawTriangle((Vector2){ (f32)sx, (f32)(sy + sh) },
+                         (Vector2){ cx - wW * 0.5f, yW },
+                         (Vector2){ cx - wM * 0.5f, (f32)sy }, col);
+            DrawTriangle((Vector2){ (f32)sx, (f32)(sy + sh) },
+                         (Vector2){ cx + wM * 0.5f, (f32)sy },
+                         (Vector2){ cx + wW * 0.5f, yW }, col);
+            DrawTriangle((Vector2){ (f32)(sx + sw), (f32)(sy + sh) },
+                         (Vector2){ cx + wW * 0.5f, yW },
+                         (Vector2){ cx + wM * 0.5f, (f32)sy }, colBot);
+            break;
+        }
+        case SILK_DOME: {
+            // dome on a podium
+            f32 cx = (f32)sx + sw * 0.5f;
+            DrawEllipse((int)cx, (int)(sy + sh * 0.72f), (int)(sw * 0.5f),
+                        (int)(sh * 0.72f), col);
+            DrawRectangle(sx, (int)(sy + sh * 0.72f), sw,
+                          (int)(sh * 0.30f) + 1, colBot);
+            break;
+        }
+        case SILK_DISC: {
+            // disc on a stalk
+            f32 cx = (f32)sx + sw * 0.5f;
+            DrawRectangle((int)(cx - sw * 0.10f), sy, (int)(sw * 0.2f) + 1, sh, col);
+            DrawRectangle((int)(cx - sw * 0.5f), (int)(sy + sh * 0.04f),
+                          sw, (int)(sh * 0.16f) + 1, col);
+            DrawRectangle((int)(cx - sw * 0.36f), (int)(sy + sh * 0.20f),
+                          (int)(sw * 0.72f) + 1, (int)(sh * 0.10f) + 1, colBot);
+            break;
+        }
+        case SILK_SPIRE: {
+            // thin spire with a cap stripe
+            f32 cx = (f32)sx + sw * 0.5f;
+            DrawTriangle((Vector2){ (f32)sx, (f32)(sy + sh) },
+                         (Vector2){ (f32)(sx + sw), (f32)(sy + sh) },
+                         (Vector2){ cx, (f32)sy }, col);
+            DrawRectangle((int)(cx - sw * 0.22f), (int)(sy + sh * 0.30f),
+                          (int)(sw * 0.44f) + 1, (int)(sh * 0.05f) + 1, colBot);
+            break;
+        }
+        case SILK_CRANE: {
+            // harbor crane: mast + jib
+            f32 cx = (f32)sx + sw * 0.3f;
+            DrawRectangle((int)(cx - sw * 0.05f), sy, (int)(sw * 0.1f) + 1, sh, col);
+            DrawRectangle((int)(cx - sw * 0.16f), (int)(sy + sh - sh * 0.06f),
+                          (int)(sw * 0.32f) + 1, (int)(sh * 0.06f) + 1, colBot);
+            DrawLine((int)cx, sy, (int)(cx + sw * 0.8f), (int)(sy + sh * 0.06f),
+                     nf_fade(col, 200));
+            DrawLine((int)cx, (int)(sy + sh * 0.10f),
+                     (int)(cx + sw * 0.8f), (int)(sy + sh * 0.06f),
+                     nf_fade(colBot, 170));
+            break;
+        }
+        case SILK_TOWER:
+        default:
+            DrawRectangleGradientV(sx, sy, sw, sh, col, colBot);
+            // tower cap stripe
+            DrawRectangle(sx, (int)(sy + sh * 0.22f), sw, (int)(sh * 0.05f) + 1,
+                          colBot);
+            break;
+        }
 
         // mega silhouettes get red aviation beacons
         if (it->kind >= 2) {
@@ -222,7 +302,10 @@ static void render_scene(App *app) {
     blimps_draw(app->bills, &app->cam, app->screenW, app->screenH, app->time, &app->env);
     ground_draw_back(&app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
     buildings_draw(&app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
+    buildings_draw_pipes(&app->world, &app->cam, app->screenW, app->screenH, app->time);
     roads_draw(&app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
+    ground_draw_props(&app->world, &app->cam, app->screenW, app->screenH,
+                      app->time, &app->env);
     billboards_draw(app->bills, &app->world, &app->cam, app->screenW, app->screenH,
                     app->time, &app->env, hudPanels, hudPanelCount);
     traffic_draw(app->traffic, &app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);

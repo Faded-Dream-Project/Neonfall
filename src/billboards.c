@@ -368,19 +368,6 @@ static bool slots_try(FacadeSlots *s, f32 x, f32 y, f32 w, f32 h) {
 
 static int di_of(const World *w, f32 x) { return world_district_at(w, x); }
 
-// does [x0, x1] touch any kiosk zone?
-static bool bb_in_kiosk_zone(const World *w, f32 x0, f32 x1) {
-    for (int p = 0; p < w->roads.padCount; p++) {
-        const Rectangle *z = &w->roads.pads[p];
-        if (x0 < z->x + z->width && x1 > z->x) return true;
-    }
-    for (int p = 0; p < w->plazaCount; p++) {
-        const Rectangle *z = &w->plazas[p];
-        if (x0 < z->x + z->width && x1 > z->x) return true;
-    }
-    return false;
-}
-
 // Left x for a kiosk near prefX, fully inside a kiosk zone. Lamp/poster
 // tiles are skipped inside zones (see the loops below), so the whole zone
 // width is free. Returns -1 if the zone is too narrow.
@@ -552,7 +539,7 @@ Billboards *billboards_create(World *w, u64 seed) {
 
         // --- awning strip signs: neon strips at awning height, a second
         // street-level row on the same facades (own vertical band)
-        if (bd->w >= 195.0f && rng_chance(&r, 0.90f) && bd->w - 52.0f >= 200.0f) {
+        if (bd->w >= 195.0f && rng_chance(&r, 0.90f) && bd->w - 52.0f >= 190.0f) {
             f32 inset = 26.0f, avail = bd->w - 2.0f * inset;
             f32 sh = rng_range(&r, 34.0f, 46.0f);
             f32 sw = nf_clampf(rng_range(&r, 220.0f, nf_minf(avail, 340.0f)),
@@ -568,7 +555,7 @@ Billboards *billboards_create(World *w, u64 seed) {
         // --- street-level neon shop signs: fixed band at storefront height,
         // BRAND over TAGLINE (two rows, taller panels than v3). Wide facades
         // get a second sign in the space right of the first.
-        if (bd->w >= 195.0f && bd->w - 52.0f >= 210.0f) {
+        if (bd->w >= 195.0f && bd->w - 52.0f >= 190.0f) {
             f32 inset = 26.0f, avail = bd->w - 2.0f * inset;
             f32 sh = rng_range(&r, 52.0f, 68.0f);
             f32 sy = rng_range(&r, NF_SIGN_STREET_TOP,
@@ -580,9 +567,9 @@ Billboards *billboards_create(World *w, u64 seed) {
             if (ad_msg(di, sw1 - 12.0f, fsn, false, msg))
                 add_bb(b, (i16)i, sx1, sy, sw1, sh, BB_STREET, (u8)corp,
                        (u32)rng_next(&r), msg);
-            if (bd->w >= 440.0f && rng_chance(&r, 0.90f)) {
+            if (bd->w >= 420.0f && rng_chance(&r, 1.0f)) {
                 f32 sw2 = nf_clampf(rng_range(&r, 230.0f, 290.0f),
-                                    220.0f, 290.0f);
+                                    210.0f, 290.0f);
                 f32 room = bd->x + bd->w - inset - (sx1 + sw1 + 24.0f);
                 if (room >= sw2) {
                     f32 sx2 = sx1 + sw1 + 24.0f + (room - sw2) * rng_f32(&r);
@@ -595,13 +582,60 @@ Billboards *billboards_create(World *w, u64 seed) {
         }
     }
 
+    // --- ad kiosks FIRST: freestanding BRAND//TAGLINE totems standing on
+    // the sidewalk where there are no facades to carry signs (road landing
+    // pads and plazas). Their rects are recorded so the lamp-band posters
+    // can slot in around them.
+    Rectangle kioskRects[40];
+    int kioskCount = 0;
+    for (int p = 0; p < w->roads.padCount; p++) {
+        const Rectangle *pad = &w->roads.pads[p];
+        for (int k = 0; k < 2; k++) {
+            f32 kw = rng_range(&r, 232.0f, 264.0f);
+            f32 kh = rng_range(&r, 280.0f, 340.0f);
+            f32 kx = bb_kiosk_x(w, pad->x + pad->width * (k ? 0.72f : 0.28f), kw);
+            if (kx < 0.0f) continue;
+            int di = world_district_at(w, kx);
+            f32 fsn = bb_kind_fs(BB_KIOSK, kw, kh);
+            if (!ad_msg(di, kw - 18.0f, fsn, false, msg)) continue;
+            add_bb(b, -1, kx, NF_Y_STREET - kh, kw, kh, BB_KIOSK,
+                   (u8)w->districts[di].corpIndex,
+                   (u32)rng_next(&r), msg);
+            if (kioskCount < 40)
+                kioskRects[kioskCount++] = (Rectangle){ kx, 0, kw, 1 };
+        }
+    }
+    for (int p = 0; p < w->plazaCount; p++) {
+        const Rectangle *pl = &w->plazas[p];
+        f32 kw = rng_range(&r, 232.0f, 264.0f);
+        f32 kh = rng_range(&r, 280.0f, 340.0f);
+        f32 kx = bb_kiosk_x(w, pl->x + pl->width * 0.5f, kw);
+        if (kx < 0.0f) continue;
+        int di = world_district_at(w, kx);
+        f32 fsn = bb_kind_fs(BB_KIOSK, kw, kh);
+        if (!ad_msg(di, kw - 18.0f, fsn, false, msg)) continue;
+        add_bb(b, -1, kx, NF_Y_STREET - kh, kw, kh, BB_KIOSK,
+               (u8)w->districts[di].corpIndex,
+               (u32)rng_next(&r), msg);
+        if (kioskCount < 40)
+            kioskRects[kioskCount++] = (Rectangle){ kx, 0, kw, 1 };
+    }
+
+    // is [x0, x1] clear of every kiosk rect (with margin)?
+    #define KIOSK_MARGIN 26.0f
+
     // --- lamp logo tiles: corp marks on street-lamp poles (no text — the
-    // street-level shop signs carry the words). Fixed band above the shop
-    // signs; they cover plazas and road landing pads. Kiosk zones (pads and
-    // plazas proper) are left clear for the freestanding totems.
+    // street-level shop signs carry the words). Inside kiosk zones the
+    // tiles and posters slot around the kiosks instead of vanishing.
     for (i32 l = -1; l < (i32)(NF_WORLD_W / 300.0f) + 1; l++) {
         f32 lx = l * 300.0f + 90.0f;
-        if (bb_in_kiosk_zone(w, lx - 40.0f, lx + 100.0f)) continue;
+        f32 tileR = lx + 108.0f;
+        bool blocked = false;
+        for (int q = 0; q < kioskCount; q++)
+            if (lx - 8.0f < kioskRects[q].x + kioskRects[q].width + KIOSK_MARGIN &&
+                tileR > kioskRects[q].x - KIOSK_MARGIN)
+                blocked = true;
+        if (blocked) continue;
         u32 hsh = nf_hash_u32((u32)l * 2654435761u + 7u);
         int corp = world_district_at(w, lx);
         // every third lamp tile is a stacked-slogan POSTER (complete 12+ char
@@ -612,7 +646,7 @@ Billboards *billboards_create(World *w, u64 seed) {
         f32 fh = poster ? rng_range(&r, 104.0f, 128.0f)
                         : nf_clampf(fw * 1.3f, 64.0f, 96.0f);
         if (poster) {
-            f32 fsn = nf_clampf(fw * 0.30f, 17.0f, 26.0f);
+            f32 fsn = nf_clampf(fw * 0.26f, 16.0f, 22.0f);
             sl = ad_slogan_for_px(di_of(w, lx), fw - 10.0f, fh - 10.0f, fsn);
         }
         f32 fy = rng_range(&r, NF_SIGN_LAMP_TOP, NF_SIGN_LAMP_BOT - fh);
@@ -630,14 +664,20 @@ Billboards *billboards_create(World *w, u64 seed) {
     // overlap) — the ad-dense streets the owner asked for
     for (i32 l = -1; l < (i32)(NF_WORLD_W / 300.0f) + 1; l++) {
         u32 hsh = nf_hash_u32((u32)l * 40503u + 991u);
-        if ((((l % 3) + 3) % 3) != 0) continue;   // every third cell
-        if (bb_in_kiosk_zone(w, l * 300.0f + 200.0f, l * 300.0f + 360.0f))
-            continue;
+        if ((((l % 2) + 2) % 2) != 0) continue;   // every other cell
+        f32 px0 = l * 300.0f + 232.0f;
+        f32 px1 = l * 300.0f + 240.0f + 108.0f;
+        bool blocked = false;
+        for (int q = 0; q < kioskCount; q++)
+            if (px0 < kioskRects[q].x + kioskRects[q].width + KIOSK_MARGIN &&
+                px1 > kioskRects[q].x - KIOSK_MARGIN)
+                blocked = true;
+        if (blocked) continue;
         int di = world_district_at(w, l * 300.0f + 240.0f);
         int corp = w->districts[di].corpIndex;
         f32 pw = rng_range(&r, 86.0f, 108.0f);
         f32 ph = rng_range(&r, 104.0f, 128.0f);
-        f32 fsn = nf_clampf(pw * 0.30f, 17.0f, 26.0f);
+        f32 fsn = nf_clampf(pw * 0.26f, 16.0f, 22.0f);
         const AdSlogan *sl = ad_slogan_for_px(di, pw - 10.0f, ph - 10.0f, fsn);
         f32 py = rng_range(&r, NF_SIGN_LAMP_TOP, NF_SIGN_LAMP_BOT - ph);
         if (sl) {
@@ -648,39 +688,6 @@ Billboards *billboards_create(World *w, u64 seed) {
                    nf_clampf(78.0f, 64.0f, 96.0f), BB_LAMP,
                    (u8)corp, hsh ^ (u32)rng_next(&r), NULL);
         }
-    }
-
-    // --- ad kiosks: freestanding BRAND//TAGLINE totems standing on the
-    // sidewalk where there are no facades to carry signs (road landing pads
-    // and plazas). Two per pad, one per plaza; placement is checked against
-    // the lamp-tile grid so nothing ever overlaps.
-    for (int p = 0; p < w->roads.padCount; p++) {
-        const Rectangle *pad = &w->roads.pads[p];
-        for (int k = 0; k < 2; k++) {
-            f32 kw = rng_range(&r, 232.0f, 264.0f);
-            f32 kh = rng_range(&r, 280.0f, 340.0f);
-            f32 kx = bb_kiosk_x(w, pad->x + pad->width * (k ? 0.72f : 0.28f), kw);
-            if (kx < 0.0f) continue;
-            int di = world_district_at(w, kx);
-            f32 fsn = bb_kind_fs(BB_KIOSK, kw, kh);
-            if (!ad_msg(di, kw - 18.0f, fsn, false, msg)) continue;
-            add_bb(b, -1, kx, NF_Y_STREET - kh, kw, kh, BB_KIOSK,
-                   (u8)w->districts[di].corpIndex,
-                   (u32)rng_next(&r), msg);
-        }
-    }
-    for (int p = 0; p < w->plazaCount; p++) {
-        const Rectangle *pl = &w->plazas[p];
-        f32 kw = rng_range(&r, 232.0f, 264.0f);
-        f32 kh = rng_range(&r, 280.0f, 340.0f);
-        f32 kx = bb_kiosk_x(w, pl->x + pl->width * 0.5f, kw);
-        if (kx < 0.0f) continue;
-        int di = world_district_at(w, kx);
-        f32 fsn = bb_kind_fs(BB_KIOSK, kw, kh);
-        if (!ad_msg(di, kw - 18.0f, fsn, false, msg)) continue;
-        add_bb(b, -1, kx, NF_Y_STREET - kh, kw, kh, BB_KIOSK,
-               (u8)w->districts[di].corpIndex,
-               (u32)rng_next(&r), msg);
     }
 
     // keep the array x-sorted for binary-search culling

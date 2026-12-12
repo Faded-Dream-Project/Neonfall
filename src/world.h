@@ -38,6 +38,7 @@ typedef struct Building {
     bool logoSide;              // corp logo on the facade
     u8 tiers;                   // extra setback tiers (0..2)
     u8 roofKind;                // rooftop detail variant
+    u8 shape;                   // BSHAPE_* — the scenery's skyline flavor
     i16 billboardIdx;           // billboard slot (filled by M5, -1 = none)
 } Building;
 
@@ -99,7 +100,8 @@ typedef struct World {
     int plazaCount;
 } World;
 
-void world_generate(World *w, u64 seed);
+void world_generate(World *w, u64 seed);          // scenery 0 (NEON MEGACITY)
+void world_generate_ex(World *w, u64 seed, int sceneryIdx);  // per-scenery layout
 void world_free(World *w);
 
 // district index containing world-x (last district owns the tail)

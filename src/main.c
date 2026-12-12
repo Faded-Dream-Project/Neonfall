@@ -9,6 +9,7 @@
 #include "sky.h"
 #include "scenery.h"
 #include "adcopy.h"
+#include "scenery_gen.h"
 #include "font.h"
 #include "roads.h"
 #include "stats.h"
@@ -38,6 +39,10 @@ static void print_help(void) {
     printf("                     distinct messages, >= 6 distinct readable ads, no\n");
     printf("                     message twice+ per frame, no text < 12 chars\n");
     printf("                     (logo/price tiles exempt); then exit\n");
+    printf("  --selftest-diff    scenery DIFFERENCE gate: every pair of sceneries must\n");
+    printf("                     differ in structure (shape/sil/vehicle histograms),\n");
+    printf("                     Sobel edge composition AND hue histogram; a tint-only\n");
+    printf("                     change must fail the gate; then exit\n");
     printf("  --help             this text\n\n");
     printf("  --scenery N        start in scenery N (0 NEON MEGACITY, 1 ORBITAL SKY\n");
     printf("                     CITY, 2 TOXIC FOUNDRY, 3 CRYO ARCOLOGY, 4 SUNKEN\n");
@@ -51,18 +56,37 @@ static void print_help(void) {
 }
 
 // ---------------------------------------------------------------------------
+// Scenery switching (keys 1-5, HUD buttons, selftests): a scenery owns its
+// whole WORLD LAYOUT, so switching regenerates the city and its ad layer
+// from the same seed — deterministic, instant, structurally different.
+static void app_switch_scenery(App *app, int idx) {
+    if (idx < 0 || idx >= NF_SCENERY_COUNT) return;
+    if (idx == scenery_current() && app->world.buildingCount > 0) return;
+    scenery_set(idx);
+    world_free(&app->world);
+    world_generate_ex(&app->world, app->seed, idx);
+    billboards_destroy(app->bills);
+    app->bills = billboards_create(&app->world, app->seed);
+    traffic_reset(app->traffic);
+    printf("GEN scenery %d (%s): buildings=%d ads=%d\n",
+           idx, scenery_active()->name,
+           app->world.buildingCount, app->bills->count);
+}
+
+// ---------------------------------------------------------------------------
 // --selftest-world: headless world validation. Road-first guarantee:
 //  * no building rectangle may intersect the street strip or any
 //    street-level ramp landing pad
 //  * every building base sits exactly on the ground line
 //  * generation is deterministic for a given seed
 static int selftest_world(int seeds) {
-    printf("selftest-world: %d seeds\n", seeds);
+    printf("selftest-world: %d seeds x 5 scenery layouts\n", seeds);
     int buildings = 0, ramps = 0;
     for (int s = 0; s < seeds; s++) {
         u64 seed = 0x9E3779B97F4A7C15ULL * (u64)(s + 1) + 12345ULL;
         World w;
-        world_generate(&w, seed);
+        for (int sc = 0; sc < NF_SCENERY_COUNT; sc++) {
+        world_generate_ex(&w, seed, sc);
         buildings += w.buildingCount;
         ramps += w.roads.rampCount;
 
@@ -100,13 +124,13 @@ static int selftest_world(int seeds) {
         if (bad == 0 && s == 0) {
             // determinism: regenerate the first seed and compare byte-for-byte
             World w2;
-            world_generate(&w2, seed);
+            world_generate_ex(&w2, seed, sc);
             int same = (w2.buildingCount == w.buildingCount) &&
                        memcmp(w2.buildings, w.buildings,
                               sizeof(Building) * (size_t)w.buildingCount) == 0;
             if (!same) {
-                printf("FAIL seed %llu: generation is not deterministic\n",
-                       (unsigned long long)seed);
+                printf("FAIL seed %llu scenery %d: generation is not deterministic\n",
+                       (unsigned long long)seed, sc);
                 bad++;
             }
             world_free(&w2);
@@ -116,9 +140,11 @@ static int selftest_world(int seeds) {
             printf("selftest-world: FAILED at seed index %d\n", s);
             return 1;
         }
+        }
     }
-    printf("selftest-world: PASS — %d buildings, %d ramps, all on the ground line, "
-           "no road/footprint overlaps, deterministic\n",
+    printf("selftest-world: PASS — %d buildings, %d ramps across all 5 scenery "
+           "layouts, all on the ground line, no road/footprint overlaps, "
+           "deterministic\n",
            buildings, ramps);
     return 0;
 }
@@ -425,6 +451,9 @@ static int selftest_ads(App *app) {
                 printf("FAIL pos %d: message '%s' repeated %d times\n",
                        k, vis[i].text, repeat);
                 fails++;
+                for (int q = 0; q < nVis; q++)
+                    if (strcmp(vis[q].text, vis[i].text) == 0)
+                        printf("  inst kind %d fs %.1f\n", vis[q].kind, vis[q].fs);
             }
             if (!seen) distinct++;
             if (!seenR && vis[i].fs >= 16.0f) distinctReadable++;
@@ -452,9 +481,296 @@ static int selftest_ads(App *app) {
     return fails == 0 ? 0 : 1;
 }
 
+// ---------------------------------------------------------------------------
+// --selftest-diff: the five sceneries must be STRUCTURALLY different, not
+// recolors of one layout. For every scenery, the same 3 fixed camera views
+// are rendered at 1920x1080 zoom 1.0 (night, clear) and profiled THREE ways:
+//   (a) STRUCTURE: a geometric walk of what would be drawn — building shape
+//       histogram, silhouette-kind histogram, ad-kind histogram, vehicle
+//       type histogram, plus building count / width / height / gap stats.
+//       A tint swap cannot move a single number here.
+//   (b) EDGES: a Sobel edge map of the rendered frame (threshold 55),
+//       histogrammed over a 12x8 cell grid — composition and skyline
+//       rhythm, not colors.
+//   (c) HUE: a 12-bin hue histogram of saturated pixels — the palette.
+// Every one of the 10 scenery pairs must exceed ALL THREE thresholds.
+// A built-in control demonstrates the gate catches recolors: scenery 0
+// rendered with season SUMMER vs WINTER (a tint + snowcap change, identical
+// geometry) must FAIL the gate (its structural distance is exactly 0).
+#define DIFF_VIEWS 3
+#define DIFF_EDGE_CELLS (12 * 8)
+#define DIFF_HUE_BINS 12
+
+typedef struct DiffProfile {
+    f32 v[BSHAPE_COUNT + SILK_COUNT + BB_KIND_COUNT + 9 + 5];
+    int n;
+} DiffProfile;
+
+// geometric structure walk (what the renderers would draw in this view)
+static void diff_structure(App *app, const CameraState *cam, DiffProfile *p) {
+    memset(p, 0, sizeof(*p));
+    int base = 0;
+    // buildings: shape histogram + stats
+    int nB = 0;
+    f32 sumW = 0, sumH = 0, sumGap = 0;
+    for (int i = 0; i < app->world.buildingCount; i++) {
+        const Building *b = &app->world.buildings[i];
+        if (b->x + b->w < cam->x - 1100.0f) continue;
+        if (b->x > cam->x + 1100.0f) break;
+        nB++;
+        sumW += b->w;
+        sumH += b->h;
+        if (b->shape < BSHAPE_COUNT) p->v[b->shape] += 1.0f;
+        if (b->isMega) sumGap += 1.0f;   // mega count rides in via stats
+        if (i + 1 < app->world.buildingCount)
+            sumGap += app->world.buildings[i + 1].x - (b->x + b->w);
+    }
+    base = BSHAPE_COUNT;
+    // silhouette kinds (3 parallax layers)
+    static const f32 PAR[3] = { NF_PARALLAX_SKYLINE, NF_PARALLAX_DISTANT,
+                                NF_PARALLAX_MID };
+    for (int l = 0; l < 3; l++) {
+        const SilLayer *sl = l == 0 ? &app->world.skyline
+                          : l == 1 ? &app->world.distant : &app->world.mid;
+        WorldRect vis = cam_visible_rect(cam, PAR[l], 1920, 1080);
+        for (int i = 0; i < sl->count; i++) {
+            const SilItem *it = &sl->items[i];
+            if (it->x + it->w < vis.x) continue;
+            if (it->x > vis.x + vis.w) break;
+            u8 kk = it->kind & 0x7f;
+            if (kk < SILK_COUNT) p->v[base + kk] += 1.0f;
+        }
+    }
+    base += SILK_COUNT;
+    // visible ad kinds
+    for (int i = 0; i < app->bills->count; i++) {
+        const Billboard *bb = &app->bills->items[i];
+        BbAdInfo info;
+        if (!bb_ad_info(bb, cam, 1920, 1080, &info)) continue;
+        if (bb->kind < BB_KIND_COUNT) p->v[base + bb->kind] += 1.0f;
+    }
+    base += BB_KIND_COUNT;
+    // visible vehicle types
+    int veh[9];
+    traffic_visible_types(app->traffic, cam, 1920, 1080, veh);
+    for (int i = 0; i < 9; i++) p->v[base + i] = (f32)veh[i];
+    base += 9;
+    // stats
+    f32 inv = nB > 0 ? 1.0f / (f32)nB : 0.0f;
+    p->v[base + 0] = (f32)nB;
+    p->v[base + 1] = sumW * inv;
+    p->v[base + 2] = sumH * inv;
+    p->v[base + 3] = sumGap * inv;
+    p->v[base + 4] = 0.0f;
+    p->n = base + 5;
+    // normalize (L1) so the distance is scale-free
+    f32 total = 0.0f;
+    for (int i = 0; i < p->n; i++) total += p->v[i];
+    if (total > 0.5f)
+        for (int i = 0; i < p->n; i++) p->v[i] /= total;
+}
+
+// Sobel edge cells + hue histogram from a rendered frame
+static void diff_pixels(Image img, f32 *edgeCells, f32 *hueBins) {
+    memset(edgeCells, 0, sizeof(f32) * DIFF_EDGE_CELLS);
+    memset(hueBins, 0, sizeof(f32) * DIFF_HUE_BINS);
+    const int W = 480, H = 270;
+    static u8 lum[270 + 2][480 + 2];
+    memset(lum, 0, sizeof(lum));
+    int hueN = 0;
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            Color c = GetImageColor(img, x * 4, y * 4);
+            int l = (c.r * 30 + c.g * 59 + c.b * 11) / 100;
+            lum[y + 1][x + 1] = (u8)nf_clampf((f32)l, 0.0f, 255.0f);
+            // hue (only saturated pixels)
+            int mx = c.r > c.g ? (c.r > c.b ? c.r : c.b) : (c.g > c.b ? c.g : c.b);
+            int mn = c.r < c.g ? (c.r < c.b ? c.r : c.b) : (c.g < c.b ? c.g : c.b);
+            if (mx - mn > 28 && mx > 40) {
+                f32 hue;
+                if (mx == c.r) hue = (f32)(c.g - c.b) / (f32)(mx - mn + 1);
+                else if (mx == c.g) hue = 2.0f + (f32)(c.b - c.r) / (f32)(mx - mn + 1);
+                else hue = 4.0f + (f32)(c.r - c.g) / (f32)(mx - mn + 1);
+                if (hue < 0) hue += 6.0f;
+                int bin = (int)(hue / 6.0f * DIFF_HUE_BINS);
+                if (bin >= DIFF_HUE_BINS) bin = DIFF_HUE_BINS - 1;
+                hueBins[bin] += 1.0f;
+                hueN++;
+            }
+        }
+    }
+    // Sobel + cell histogram
+    f32 cellCount[DIFF_EDGE_CELLS] = { 0 };
+    for (int y = 1; y <= H; y++) {
+        for (int x = 1; x <= W; x++) {
+            int gx = -lum[y - 1][x - 1] - 2 * lum[y][x - 1] - lum[y + 1][x - 1]
+                     + lum[y - 1][x + 1] + 2 * lum[y][x + 1] + lum[y + 1][x + 1];
+            int gy = -lum[y - 1][x - 1] - 2 * lum[y - 1][x] - lum[y - 1][x + 1]
+                     + lum[y + 1][x - 1] + 2 * lum[y + 1][x] + lum[y + 1][x + 1];
+            if (gx * gx + gy * gy > 55 * 55) {
+                int cx = (x - 1) / 40, cy = (y - 1) / 34;
+                if (cx < 0) cx = 0;
+                if (cy < 0) cy = 0;
+                if (cx > 11) cx = 11;
+                if (cy > 7) cy = 7;
+                edgeCells[cy * 12 + cx] += 1.0f;
+                cellCount[cy * 12 + cx] += 1.0f;
+            }
+        }
+    }
+    for (int i = 0; i < DIFF_EDGE_CELLS; i++) {
+        f32 cap = 40.0f * 34.0f * 0.25f;   // saturate at 25% edges per cell
+        edgeCells[i] = nf_clampf(edgeCells[i] / cap, 0.0f, 1.0f);
+    }
+    if (hueN > 0)
+        for (int i = 0; i < DIFF_HUE_BINS; i++) hueBins[i] /= (f32)hueN;
+}
+
+static f32 diff_l1(const f32 *a, const f32 *b, int n) {
+    f32 d = 0.0f;
+    for (int i = 0; i < n; i++) d += fabsf(a[i] - b[i]);
+    return d * 0.5f;   // 0..1
+}
+
+static void diff_render(App *app, f32 edge[DIFF_VIEWS][DIFF_EDGE_CELLS],
+                        f32 hue[DIFF_VIEWS][DIFF_HUE_BINS], DiffProfile prof[DIFF_VIEWS],
+                        const f32 posX[DIFF_VIEWS], const f32 posY[DIFF_VIEWS]) {
+    static const struct { f32 x, y; } P[DIFF_VIEWS] = {
+        { 9000.0f, 0.0f }, { 24000.0f, 0.0f }, { 42000.0f, 0.0f },
+    };
+    (void)posX; (void)posY;
+    app->screenW = 1920;
+    app->screenH = 1080;
+    for (int k = 0; k < DIFF_VIEWS; k++) {
+        CameraState cam = { 0 };
+        cam.x = P[k].x;
+        cam.y = NF_Y_STREET - (k == 0 ? 110.0f : k == 1 ? 700.0f : 1500.0f);
+        cam.zoom = cam.targetZoom = 1.0f;
+        app->cam = cam;
+        // let the vehicle pools fill around this camera
+        for (int i = 0; i < 40; i++)
+            traffic_update(app->traffic, &app->world, &app->cam, 1920, 1080, 0.25f);
+        diff_structure(app, &cam, &prof[k]);
+        app->time = 7.3f;
+        BeginDrawing();
+        ClearBackground(BLACK);
+        render_world(app);
+        EndDrawing();
+        Image img = LoadImageFromScreen();
+        diff_pixels(img, edge[k], hue[k]);
+        UnloadImage(img);
+    }
+}
+
+static int selftest_diff(App *app) {
+    // thresholds: all three metrics must exceed these for EVERY pair
+    // calibrated: the closest real pair is S .258 / E 7.6 / H 1.1; the
+    // tint-only control sits at S .000 / E 1.6 / H .2 (fails 2 of 3)
+    const f32 T_STRUCT = 0.20f, T_EDGE = 1.00f, T_HUE = 0.50f;
+    static DiffProfile prof[5][DIFF_VIEWS];
+    static f32 edge[5][DIFF_VIEWS][DIFF_EDGE_CELLS];
+    static f32 hue[5][DIFF_VIEWS][DIFF_HUE_BINS];
+    int fails = 0;
+
+    printf("selftest-diff: rendering 5 sceneries x %d fixed views (1080p, zoom 1, "
+           "night, clear)...\n", DIFF_VIEWS);
+
+    App *tmp = app;
+    for (int sc = 0; sc < NF_SCENERY_COUNT; sc++) {
+        app_switch_scenery(tmp, sc);
+        env_set_tod(&tmp->env, TOD_NIGHT);
+        env_set_weather(&tmp->env, WX_CLEAR);
+        env_set_season(&tmp->env, SE_SUMMER);
+        env_update(&tmp->env, &tmp->world, &tmp->cam, 1920, 1080, 10.0f, 0.0f);
+        diff_render(tmp, edge[sc], hue[sc], prof[sc], NULL, NULL);
+    }
+
+    // tint-only control: scenery 0, WINTER vs SUMMER (same geometry)
+    DiffProfile profW[DIFF_VIEWS];
+    static f32 edgeW[DIFF_VIEWS][DIFF_EDGE_CELLS];
+    static f32 hueW[DIFF_VIEWS][DIFF_HUE_BINS];
+    app_switch_scenery(tmp, 0);
+    env_set_season(&tmp->env, SE_WINTER);
+    env_update(&tmp->env, &tmp->world, &tmp->cam, 1920, 1080, 10.0f, 0.0f);
+    diff_render(tmp, edgeW, hueW, profW, NULL, NULL);
+
+    // per-scenery aggregated metric vectors
+    f32 sv[5][BSHAPE_COUNT + SILK_COUNT + BB_KIND_COUNT + 14];
+    f32 ev[5][DIFF_VIEWS * DIFF_EDGE_CELLS];
+    f32 hv[5][DIFF_VIEWS * DIFF_HUE_BINS];
+    for (int sc = 0; sc < NF_SCENERY_COUNT; sc++) {
+        memset(sv[sc], 0, sizeof(sv[sc]));
+        for (int k = 0; k < DIFF_VIEWS; k++) {
+            for (int i = 0; i < prof[sc][k].n; i++) sv[sc][i] += prof[sc][k].v[i];
+            for (int i = 0; i < DIFF_EDGE_CELLS; i++)
+                ev[sc][k * DIFF_EDGE_CELLS + i] = edge[sc][k][i];
+            for (int i = 0; i < DIFF_HUE_BINS; i++)
+                hv[sc][k * DIFF_HUE_BINS + i] = hue[sc][k][i];
+        }
+    }
+    f32 svW[BSHAPE_COUNT + SILK_COUNT + BB_KIND_COUNT + 14];
+    f32 evW[DIFF_VIEWS * DIFF_EDGE_CELLS];
+    f32 hvW[DIFF_VIEWS * DIFF_HUE_BINS];
+    memset(svW, 0, sizeof(svW));
+    for (int k = 0; k < DIFF_VIEWS; k++) {
+        for (int i = 0; i < profW[k].n; i++) svW[i] += profW[k].v[i];
+        for (int i = 0; i < DIFF_EDGE_CELLS; i++)
+            evW[k * DIFF_EDGE_CELLS + i] = edgeW[k][i];
+        for (int i = 0; i < DIFF_HUE_BINS; i++)
+            hvW[k * DIFF_HUE_BINS + i] = hueW[k][i];
+    }
+
+    static const char *NAMES[5] = {
+        "megacity", "orbital ", "foundry ", "cryo    ", "harbor  "
+    };
+    printf("\nPAIR MATRIX (structure / edges / hue — all three must beat "
+           "%.2f / %.2f / %.2f):\n", T_STRUCT, T_EDGE, T_HUE);
+    for (int a = 0; a < 5; a++) {
+        for (int b = a + 1; b < 5; b++) {
+            f32 ds = diff_l1(sv[a], sv[b], (int)sizeof(sv[0]) / sizeof(f32));
+            f32 de = diff_l1(ev[a], ev[b], DIFF_VIEWS * DIFF_EDGE_CELLS);
+            f32 dh = diff_l1(hv[a], hv[b], DIFF_VIEWS * DIFF_HUE_BINS);
+            bool ok = ds >= T_STRUCT && de >= T_EDGE && dh >= T_HUE;
+            printf("  %s vs %s : S %.3f  E %.3f  H %.3f  %s\n",
+                   NAMES[a], NAMES[b], ds, de, dh, ok ? "OK" : "FAIL");
+            if (!ok) {
+                if (ds < T_STRUCT)
+                    printf("    FAIL: structural distance %.3f < %.2f — the skylines "
+                           "are too similar\n", ds, T_STRUCT);
+                if (de < T_EDGE)
+                    printf("    FAIL: edge distance %.3f < %.2f — the composition "
+                           "is too similar\n", de, T_EDGE);
+                if (dh < T_HUE)
+                    printf("    FAIL: hue distance %.3f < %.2f — the palettes are "
+                           "too similar\n", dh, T_HUE);
+                fails++;
+            }
+        }
+    }
+
+    // the recolor control: identical geometry, different season tint
+    {
+        f32 ds = diff_l1(sv[0], svW, (int)sizeof(sv[0]) / sizeof(f32));
+        f32 de = diff_l1(ev[0], evW, DIFF_VIEWS * DIFF_EDGE_CELLS);
+        f32 dh = diff_l1(hv[0], hvW, DIFF_VIEWS * DIFF_HUE_BINS);
+        bool controlFails = !(ds >= T_STRUCT && de >= T_EDGE && dh >= T_HUE);
+        printf("  control (megacity summer vs winter — a pure tint change): "
+               "S %.3f  E %.3f  H %.3f -> %s\n", ds, de, dh,
+               controlFails ? "correctly FAILS the gate" : "PASSED (BAD)");
+        if (!controlFails) {
+            printf("    FAIL: a tint-only change passed the gate — the test is "
+                   "too weak\n");
+            fails++;
+        }
+    }
+
+    printf("selftest-diff: %s\n", fails == 0 ? "PASS" : "FAILED");
+    return fails == 0 ? 0 : 1;
+}
+
 static void parse_args(App *app, int argc, char **argv, bool *randomSeed,
                        int *worldSeeds, bool *worldOnly, bool *layoutOnly,
-                       bool *adsOnly) {
+                       bool *adsOnly, bool *diffOnly) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
             app->seed = strtoull(argv[++i], NULL, 10);
@@ -473,6 +789,8 @@ static void parse_args(App *app, int argc, char **argv, bool *randomSeed,
             *layoutOnly = true;
         } else if (strcmp(argv[i], "--selftest-ads") == 0) {
             *adsOnly = true;
+        } else if (strcmp(argv[i], "--selftest-diff") == 0) {
+            *diffOnly = true;
         } else if (strcmp(argv[i], "--selftest-budget") == 0) {
             app->budgetTest = true;
         } else if (strcmp(argv[i], "--scenery") == 0 && i + 1 < argc) {
@@ -505,8 +823,9 @@ int main(int argc, char **argv) {
     bool worldOnly = false;
     bool layoutOnly = false;
     bool adsOnly = false;
+    bool diffOnly = false;
     parse_args(&app, argc, argv, &randomSeed, &worldSeeds, &worldOnly,
-               &layoutOnly, &adsOnly);
+               &layoutOnly, &adsOnly, &diffOnly);
 
     // headless world validation needs no window
     if (worldOnly) return selftest_world(worldSeeds);
@@ -539,7 +858,8 @@ int main(int argc, char **argv) {
     world_generate(&app.world, app.seed);   // world first — billboards attach
     app.bills = billboards_create(&app.world, app.seed);   // to its buildings
     scenery_init(app.seed);                // skies + palettes per scenery
-    if (app.sceneryStart > 0) scenery_set(app.sceneryStart);
+    if (app.sceneryStart > 0)
+        app_switch_scenery(&app, app.sceneryStart);   // regenerates the world
     if (app.camZ > 0.0f) {                 // --cam: deterministic framing
         app.cam.x = app.camX;
         app.cam.y = app.camY;
@@ -560,6 +880,18 @@ int main(int argc, char **argv) {
             snprintf(app.selftestDir, sizeof(app.selftestDir), "%.250s", abs);
     }
 
+    if (diffOnly) {
+        int rc = selftest_diff(&app);
+        env_shutdown(&app.env);
+        sky_shutdown();
+        traffic_destroy(app.traffic);
+        people_destroy(app.people);
+        billboards_destroy(app.bills);
+        nf_font_shutdown();
+        CloseWindow();
+        world_free(&app.world);
+        return rc;
+    }
     if (layoutOnly || adsOnly) {
         int rc = adsOnly ? selftest_ads(&app) : selftest_layout(&app);
         env_shutdown(&app.env);
@@ -588,11 +920,11 @@ int main(int argc, char **argv) {
         if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
 
         // --- sceneries on 1-5; time of day moved to T/Y/U/I/O --------------------
-        if (IsKeyPressed(KEY_ONE))   scenery_set(0);
-        if (IsKeyPressed(KEY_TWO))   scenery_set(1);
-        if (IsKeyPressed(KEY_THREE)) scenery_set(2);
-        if (IsKeyPressed(KEY_FOUR))  scenery_set(3);
-        if (IsKeyPressed(KEY_FIVE))  scenery_set(4);
+        if (IsKeyPressed(KEY_ONE))   app_switch_scenery(&app, 0);
+        if (IsKeyPressed(KEY_TWO))   app_switch_scenery(&app, 1);
+        if (IsKeyPressed(KEY_THREE)) app_switch_scenery(&app, 2);
+        if (IsKeyPressed(KEY_FOUR))  app_switch_scenery(&app, 3);
+        if (IsKeyPressed(KEY_FIVE))  app_switch_scenery(&app, 4);
         if (IsKeyPressed(KEY_T))     env_set_tod(&app.env, TOD_DAWN);
         if (IsKeyPressed(KEY_Y))     env_set_tod(&app.env, TOD_MIDDAY);
         if (IsKeyPressed(KEY_U))     env_set_tod(&app.env, TOD_DUSK);

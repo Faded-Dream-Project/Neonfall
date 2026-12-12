@@ -11,6 +11,12 @@ typedef struct Traffic Traffic;
 
 Traffic *traffic_create(void);
 void traffic_destroy(Traffic *t);
+void traffic_reset(Traffic *t);   // scenery switch: respawn the whole pool
+
+// visible-vehicle type histogram (structure profiling for --selftest-diff)
+struct CameraState;
+int traffic_visible_types(const Traffic *t, const struct CameraState *cam,
+                          int screenW, int screenH, int out[9]);
 
 #include "environment.h"   // Env for night-aware lights
 

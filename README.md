@@ -136,25 +136,38 @@ All of these are also clickable buttons on the right-side toggle panel.
   whole side panel — verified with real mouse-event injection
   (`tests/scripts/itest_p1.py`).
 
-## The five sceneries (v3)
+## The five sceneries (v4: five different cities, not five palettes)
 
-`src/scenery.c` defines five complete worlds over the same seed-deterministic
-city layout — switchable live from the HUD panel, the pause menu or keys 1-5
-(time of day moved to T/Y/U/I/O; weather and seasons keep working in every
-scenery; the sky cache rebuilds on the switch):
+v3's sceneries were palette swaps over one shared layout — the owner review
+called it out, and v4 fixes it at the generator level. Every scenery owns its
+own WORLD GENERATION (`src/scenery_gen.c`: building widths/heights/gaps,
+megatower frequency, tower SHAPE mix, parallax silhouette kinds) and
+switching (HUD panel, pause menu, keys 1-5) regenerates the whole city
+deterministically from the same seed. Time of day, weather and seasons keep
+working in every scenery.
 
-1. **NEON MEGACITY** — dense towers, magenta/cyan nebula, moon, orbital ring
-   arcs, space elevator, searchlights, aurora, sky-lane traffic.
-2. **ORBITAL SKY CITY** — giant ringed planet over a clean white/teal city,
-   skybridges on the horizon, glass band facades, bright hover traffic.
-3. **TOXIC FOUNDRY** — huge dim orange sun, rusty industrial facades with
-   service pipes and flare stacks, embers drifting up, acid-warm palette.
-4. **CRYO ARCOLOGY** — pale icy city, arcology domes on the horizon,
-   ice-spires, icicle setbacks, a frozen street with cracks, vivid aurora and
-   ambient snowfall.
-5. **SUNKEN HARBOR** — stormy purple sky, lighthouse-style beams, the street
-   flooded with animated water and neon reflections, two ferries crossing,
-   waterline-stained towers over deep water with submerged lights.
+1. **NEON MEGACITY** — dense tall towers pressed together (12-40px gaps),
+   classic tiered shapes, block/tower parallax layers, flying-car sky lanes.
+2. **ORBITAL SKY CITY** — airy stalk towers with disc and ring crowns (drawn
+   wider than the stalk), huge gaps, white glass podiums, disc-on-stalk
+   parallax, hover pods and big cargo drones between the spires.
+3. **TOXIC FOUNDRY** — a LOW skyline of wide refineries with roof pipe racks,
+   tanks and flare stacks, tall thin smokestacks with drifting smoke and red
+   beacons, cooling towers with steam plumes, pipe bridges across the gaps,
+   ore crawlers on the streets, acid pools in the ground.
+4. **CRYO ARCOLOGY** — sparse giants: huge glass domes with lit interiors
+   and tiny buildings inside, hex ice spires with bright edges, dome parallax,
+   a frozen lake with cracks and window reflections, tracked snowcats.
+5. **SUNKEN HARBOR** — towers with pier legs rising from water that takes
+   the lower third: animated surface, neon reflections, ferries on a water
+   lane, cargo drones, harbor cranes with swinging containers, container
+   stacks, and a lighthouse with a rotating beam.
+
+`--selftest-diff` verifies this GEOMETRICALLY: every scenery pair must differ
+in structure (building-shape / silhouette-kind / vehicle-type / ad-kind
+histograms), in Sobel edge composition, AND in hue histogram — a tint-only
+change (summer vs winter) fails the gate by construction. The diff matrix
+is printed by the test.
 
 Owner-review screenshots at 1920x1080, zoom 1.0, three camera positions per
 scenery: `docs/screenshots/<scenery>_<n>.png`.
