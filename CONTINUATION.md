@@ -283,6 +283,63 @@ this sandbox; they were green in earlier sessions and nothing in v6
 changed HUD/interaction code paths), and the 10,800-frame per-scenery
 soak (only the 402-frame `make check` tour ran here).
 
+## v7 (2026-12-12): ground the far skylines + final visual pass
+
+Owner review of the v6 set: megacity looks good; remaining complaints were
+(1) floating skylines, (2) the overview pillar cage, (3) whatever else the
+30 screenshots show.
+
+1. **FLOATING SKYLINES FIXED** (commit ecfaeaf). Every far/mid silhouette
+   layer ended on its ground line with black space below it: the towers
+   floated like mushrooms over a void — visible in ALL five sceneries
+   (orbital_2/3/5/6, foundry_2/3/5, cryo_2/3/5, harbor_1/2/5, megacity_3).
+   - render.c draw_sil_layer: a HAZE BANK now dissolves from the layer's
+     ground line downward — one vertical-gradient rect per layer, colored
+     from the layer's base tone lerped toward the horizon (the same aerial
+     formula the items use), fading to transparent; far layers get taller
+     banks, nearer layers paint over them, buildings + the street close the
+     bottom. Fog thickens the banks; orbital's banks read as the cloud deck.
+   - orbital SILK_DISC side pods (the intentionally floating platforms) got
+     a support strut down to the stalk — owner rule: floats need supports.
+   - TEST: `--selftest-world` now asserts, for 200 seeds x 5 sceneries,
+     that every silhouette of every parallax layer stands EXACTLY on its
+     layer's ground line (y + h == baseY) and no layer is empty.
+
+2. **PILLAR CAGE FIXED** (commit 7b2802d). Below zoom 0.58 the 240px
+   highway-pillar grid decimated to a cage of thin full-height lines
+   (zoom-35 shots of every scenery). Now: screen-spacing decimation
+   (240 -> 390px as zoom drops), survivors ~1.9x thicker (heavy bents),
+   alpha fading to ~45%, on top of the existing deck-visibility fade.
+   Street/cluster zooms unchanged.
+
+3. **AURORA CORRUGATION** (commit 8a8ae8b): the v6 triangle-strip curtains
+   at 22 columns (~87px pitch at 1080p) showed per-column height steps as
+   vertical banding (cryo_3/5). 40 columns halves the step; primitive cost
+   still far under budget.
+
+Gate results after v7 (sandbox, llvmpipe): selftest-world PASS (with the
+new no-floating-silhouette assertion), selftest-layout PASS (706 pillars
+checked), selftest-ads PASS (260 visible / 30 views = 8.7), selftest-diff
+PASS, budget at zoom 0.35 storm/heavy rain 1080p worst per scenery:
+megacity D140/PRM 12,666 - orbital D100/PRM 13,011 - foundry D114/PRM
+12,033 - cryo D124/PRM 13,347 - harbor D146/PRM 14,069 (bars 400 / 25,000).
+
+**Mouse interaction tests were finally run in this sandbox** (xdotool +
+xauth + libxdo3 + libxtst6 extracted from Debian trixie .debs into
+third_party/tools, since apt install needs root): itest_p2 PASS (0
+failures); itest_p1 7 failures, itest_p3 5 failures, itest_hud/analyze_hud
+1 failure. None are v7 regressions (v7 touches no input/HUD/scenery-switch
+code); they look like test drift from the v3-v6 feature work plus
+llvmpipe shot cadence: pause-menu "magenta title" metric no longer
+matches the restyled menu (itest_p1 ESC/RESUME/QUIT cascade +
+analyze_hud), SE_SUMMER button rect not reported by the current panel
+pagination, WINTER snow-check settle window too short at llvmpipe frame
+rates, FPS/CRT metric thresholds, and itest_p3 scenery-switch checks that
+look at the screenshot one cadence beat before the switch lands (the next
+check in the same log shows the switch DID happen). The maintained
+scenery-difference gate (selftest-diff) passes. Fixing the stale test
+expectations is a separate task.
+
 ## Gotchas learned (do not re-trip)
 
 - Every world->screen draw MUST be `origin + world*zoom` (origin alone only

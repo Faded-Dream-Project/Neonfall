@@ -76,8 +76,10 @@ All of these are also clickable buttons on the right-side toggle panel.
   area), each owned by one of **8 fictional corporations** with its own neon
   palette, facade tones, window tint/density and skyline character, one
   forced megatower and occasional plaza gaps.
-- **5 depth layers**: the layered sci-fi sky (below), far skyline
-  silhouettes, distant towers, mid city, main street layer, and a close
+- **5 depth layers**: the layered sci-fi sky (below), far/mid parallax
+  skyline silhouettes (each grounded in a haze bank that dissolves from the
+  layer's ground line toward the street — no floating towers over black
+  space), distant towers, mid city, main street layer, and a close
   foreground layer of short street furniture (junction boxes, bollards,
   cable spools, traffic signs, steam vents — nothing tall enough to cross
   the sky; `--selftest-layout` enforces the 150 px cap).
@@ -233,7 +235,7 @@ screenshot tour with the pixel analyzers. The individual pieces:
 
 | Test | What it verifies |
 | --- | --- |
-| `./neonfall --selftest-world 200` | no building intersects a road footprint, every building stands on the ground line, setback tiers widen monotonically toward the base (200 seeds x 5 sceneries), generation is deterministic |
+| `./neonfall --selftest-world 200` | no building intersects a road footprint, every building stands on the ground line, setback tiers widen monotonically toward the base, every parallax-silhouette layer item stands exactly on its layer's ground line (no floating skylines — the renderer grounds each line with a haze bank), generation is deterministic (200 seeds x 5 sceneries) |
 | `./neonfall --selftest-ads` | the ad CONTENT gate: 30 zoom-1.0 views at 1080p assert >= 5 distinct ad messages per frame, >= 6 distinct READABLE ads (>= 16 px text), no message repeated more than twice per frame, and no ad text shorter than 12 characters (corp logo tiles, price/countdown tiles and the news ticker are exempt). The ad library must hold 150+ full messages. v6: ads come from per-corp voice pools (district facades advertise other corps too, every second slot), and dedupe is spatial — a line never re-serves within 2600 world px of its last placement |
 | `./neonfall --selftest-layout` | the ad layer is geometrically sound: 72 views (1280x720 + 1920x1080, zooms 0.6/1.0/1.5, 12 positions each) assert that **no two ads overlap** (inflated 8 px), every ad's text **fits its own panel** (pixel-measured), every ad has a **backing panel + border**, no ad is more than **20% hidden by a HUD panel**, every **brand row is >= 12 px** at zoom >= 1.0, and every zoom-1.0 view shows enough readable ads (text >= 16 px): **6 at 1920x1080, 4 at 1280x720** — scaled by window width, because the owner's v6 cap of 6-10 visible ads per zoom-1.0 1080p view would otherwise be impossible in the narrower 720p window. It also walks every vertical support on screen: highway pillars only under decks, thick concrete, ending exactly on the ground; street lamps and foreground props short |
 | `./neonfall --selftest F D` | screenshot tour (12 districts, environment changes, blackouts) |
