@@ -61,17 +61,20 @@ FOUNDRY adds facade pipes + flare-stack flicker + rising embers (the snow
 pool re-skinned); ORBITAL gets glass-band facades; harbor towers get
 waterline stains; cryo towers get ice-spire caps + icicles.
 Verified: itest_p3 8/8 (all 5 buttons via real mouse events + key 4 + all
-pairs differ by >= 26 mean full-frame px), 302-frame smoke per scenery
-(no crashes), budget proxies at 720p default framing per scenery (DC
-112-114, PRM 12.5-12.9k), 15 review screenshots in docs/screenshots/.
-**NOT done: the full 10,800-frame soak PER SCENERY** (the sandbox has 2
-cores; 5x10,800 headless frames do not fit a session — the megacity soak
-(3,200 frames incl. budget framing) passed in Phase B; run
-`for i in 0 1 2 3 4; do xvfb-run -a ./neonfall --scenery $i --selftest
-10800 soak$i; done` on real hardware or a longer session). The zoom-0.35
-budget run was done for megacity (DC 186-196); per-scenery smoke numbers
-suggest the others hold, but the exact heaviest-framing numbers per
-scenery are not yet measured.
+pairs differ by >= 26 mean full-frame px), 15 review screenshots in
+docs/screenshots/, and — post-push follow-up run — the full acceptance
+checks per scenery (all on the 2-core sandbox, software GL):
+* **10,800-frame soak per scenery** (selftest tour, 640x360 window chosen
+  so the runs fit the session; 5 in parallel, all exited cleanly, 108
+  shots each, no errors in any log).
+* **Zoom-0.35 heavy-weather budget at 1080p per scenery** (worst frame of
+  the --selftest-budget run): megacity D 270/PRM 16,456; orbital D
+  272/16,456; foundry D 272/16,862; cryo D 270/16,807; harbor D
+  270/16,600 — all under the 400 / 25,000 bars. Across the WHOLE soak
+  (all zooms, 5x10,800 frames): max D 110, max PRM 20,926.
+Remaining for real hardware: a true 60 FPS measurement (the sandbox has
+no GPU — the DC/API/PRM overlay numbers are the proxy) and an owner
+review of the committed PNGs.
 
 ## v3 Phase A (fix what the owner saw) — done
 
