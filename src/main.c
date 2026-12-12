@@ -249,6 +249,16 @@ static int selftest_layout(App *app) {
                                    app->bills->items[vis[b].idx].text,
                                    A.x, A.y, A.width, A.height,
                                    B.x, B.y, B.width, B.height);
+                            {
+                                const Billboard *ba = &app->bills->items[vis[a].idx];
+                                const Billboard *bb2 = &app->bills->items[vis[b].idx];
+                                printf("  A world x %.0f..%.0f y %.0f..%.0f bidx %d | "
+                                       "B world x %.0f..%.0f y %.0f..%.0f bidx %d\n",
+                                       ba->x, ba->x + ba->w, ba->y, ba->y + ba->h,
+                                       ba->buildingIdx,
+                                       bb2->x, bb2->x + bb2->w, bb2->y, bb2->y + bb2->h,
+                                       bb2->buildingIdx);
+                            }
                             fails++;
                         }
                     }
@@ -337,6 +347,118 @@ static int selftest_layout(App *app) {
                 }
             }
         }
+    }
+
+    // --- v5: TEXT AUDIT — every text drawn on screen must fit its container
+    // (4 px padding, MeasureTextEx), scrolling windows (LED walls, news
+    // screens, the HUD ticker) are width-exempt by design. A rendered frame
+    // is audited at both resolutions and three camera positions.
+    {
+        int auditFails = 0;
+        for (int ri = 0; ri < 2; ri++) {
+            tmp.screenW = ri == 0 ? 1280 : 1920;
+            tmp.screenH = ri == 0 ? 720 : 1080;
+            for (int k = 0; k < 3; k++) {
+                CameraState cam = { 0 };
+                f32 vw = (f32)tmp.screenW;
+                cam.x = nf_clampf((k + 0.5f) / 3.0f * NF_WORLD_W,
+                                  vw * 0.5f, NF_WORLD_W - vw * 0.5f);
+                cam.y = NF_Y_STREET - (k == 0 ? 110.0f : k == 1 ? 500.0f : 1200.0f);
+                cam.zoom = cam.targetZoom = 1.0f;
+                tmp.cam = cam;
+                tmp.time = 5.0f + (f32)k;   // deterministic animation phase
+                nf_text_audit_begin();
+                BeginDrawing();
+                ClearBackground(BLACK);
+                render_world(&tmp);
+                hud_draw(&tmp.hud, &tmp);
+                EndDrawing();
+                int viol = 0;
+                const char *bad = NULL;
+                nf_text_audit_end(&viol, &bad);
+                if (viol > 0) {
+                    printf("FAIL %dx%d audit pos %d: %d text draws do not fit "
+                           "their container (e.g. '%s')\n",
+                           tmp.screenW, tmp.screenH, k, viol,
+                           bad ? bad : "?");
+                    auditFails += viol;
+                }
+            }
+        }
+        fails += auditFails;
+        printf("text audit: %s (%d violations)\n",
+               auditFails == 0 ? "PASS" : "FAILED", auditFails);
+    }
+
+    // --- v5: pillar fade rule — no pillar may cross the bare sky ------------
+    // At street framing both decks are far above the view: every pillar must
+    // be fully faded. At the overview framing the mid deck is visible: its
+    // pillars must be solid.
+    {
+        static const f32 FRAMES[2][2] = {
+            { NF_Y_STREET - 110.0f, 0.0f },    // street view (zoom 1)
+            { NF_Y_STREET - 1500.0f, 1.0f },   // overview (zoom 1)
+        };
+        for (int fr = 0; fr < 2; fr++) {
+            CameraState cam = { 0 };
+            cam.x = 12000.0f;
+            cam.y = FRAMES[fr][0];
+            cam.zoom = cam.targetZoom = 1.0f;
+            WorldRect vis = cam_visible_rect(&cam, NF_PARALLAX_MAIN, 1920, 1080);
+            static const f32 DECKS[2] = { NF_Y_HIGHWAY_TOP, NF_Y_HIGHWAY_MID };
+            for (int dk = 0; dk < 2; dk++) {
+                f32 alpha = roads_pillar_deck_alpha(DECKS[dk] + 42.0f, vis.y);
+                if (fr == 0 && alpha > 0.03f) {
+                    printf("FAIL pillar fade @street: deck %.0f alpha %.2f "
+                           "(visTop %.0f) — a pillar crosses the bare sky\n",
+                           DECKS[dk], alpha, vis.y);
+                    fails++;
+                }
+                if (fr == 1 && dk == 1 && alpha < 0.95f) {
+                    printf("FAIL pillar fade @overview: mid deck alpha %.2f "
+                           "(visTop %.0f) — deck on screen needs its pillars\n",
+                           alpha, vis.y);
+                    fails++;
+                }
+            }
+        }
+        printf("pillar fade rule: checked (street framing fully faded, "
+               "overview framing solid)\n");
+    }
+
+    // --- v5: lit windows stay above the street line -------------------------
+    // Recompute the window grid of every visible building (the same math as
+    // draw_windows) and assert the lowest cell bottom never passes the
+    // street line — below ground there is only foundation/rock.
+    {
+        int checked = 0;
+        CameraState cam = { 0 };
+        cam.x = 9000.0f;
+        cam.y = NF_Y_STREET - 110.0f;
+        cam.zoom = cam.targetZoom = 1.0f;
+        WorldRect vis = cam_visible_rect(&cam, NF_PARALLAX_MAIN, 1920, 1080);
+        for (int i = 0; i < app->world.buildingCount; i++) {
+            const Building *b = &app->world.buildings[i];
+            if (b->x + b->w < vis.x || b->x > vis.x + vis.w) continue;
+            if (b->shape == BSHAPE_DOME || b->shape == BSHAPE_ICE_SPIRE ||
+                b->shape == BSHAPE_STACK || b->shape == BSHAPE_STALK_DISC ||
+                b->shape == BSHAPE_STALK_RING || b->shape == BSHAPE_COOLING)
+                continue;   // custom bodies draw no window grid
+            f32 cell = 12.0f + 5.0f *
+                ((nf_hash_u32(b->seed + 555u * 2654435761u) & 0xffffffu) /
+                 16777216.0f);
+            // the lowest tier's grid: rows from the tier bottom up
+            f32 rows = floorf(b->h / cell);
+            f32 cellBottom = b->y + b->h - (b->h - rows * cell) * 0.5f;
+            if (cellBottom > NF_Y_STREET + 0.01f) {
+                printf("FAIL windows below street: building %d grid bottom "
+                       "%.1f > %.1f\n", i, cellBottom, NF_Y_STREET);
+                fails++;
+            }
+            checked++;
+        }
+        printf("window grid invariant: %d buildings checked (all cells above "
+               "the street line)\n", checked);
     }
 
     printf("selftest-layout: %s — %d views, %d visible ads, %d needed the "
@@ -809,19 +931,22 @@ static int selftest_shots(App *app, const char *outdir) {
         app_switch_scenery(app, sc);
         // district centers are identical across sceneries (same seed), so
         // every scenery is shot from comparable positions
-        f32 xs[5] = {
-            (app->world.districts[2].x0 + app->world.districts[2].x1) * 0.5f,
-            (app->world.districts[6].x0 + app->world.districts[6].x1) * 0.5f,
-            (app->world.districts[10].x0 + app->world.districts[10].x1) * 0.5f,
-            (app->world.districts[2].x0 + app->world.districts[2].x1) * 0.5f,
-            (app->world.districts[4].x0 + app->world.districts[4].x1) * 0.5f,
+        // v5: NEW camera positions (different districts than the v4 set)
+        // plus a sixth frame per scenery at a second tower-cluster view
+        f32 xs[6] = {
+            (app->world.districts[1].x0 + app->world.districts[1].x1) * 0.5f,
+            (app->world.districts[5].x0 + app->world.districts[5].x1) * 0.5f,
+            (app->world.districts[9].x0 + app->world.districts[9].x1) * 0.5f,
+            (app->world.districts[1].x0 + app->world.districts[1].x1) * 0.5f,
+            (app->world.districts[3].x0 + app->world.districts[3].x1) * 0.5f,
+            (app->world.districts[7].x0 + app->world.districts[7].x1) * 0.5f,
         };
-        static const f32 YS[5] = { 110.0f, 700.0f, 1500.0f, 110.0f, 900.0f };
-        static const f32 ZS[5] = { 1.0f, 1.0f, 1.0f, 1.0f, 0.35f };
-        static const char *LABEL[5] = {
-            "street", "cluster", "overview", "heavy", "zoom35"
+        static const f32 YS[6] = { 110.0f, 700.0f, 1500.0f, 110.0f, 900.0f, 450.0f };
+        static const f32 ZS[6] = { 1.0f, 1.0f, 1.0f, 1.0f, 0.35f, 0.85f };
+        static const char *LABEL[6] = {
+            "street", "cluster", "overview", "heavy", "zoom35", "cluster2"
         };
-        for (int k = 0; k < 5; k++) {
+        for (int k = 0; k < 6; k++) {
             env_set_tod(&app->env, TOD_NIGHT);
             env_set_weather(&app->env, k == 3 ? HEAVY[sc] : WX_CLEAR);
             env_set_season(&app->env, SE_SUMMER);

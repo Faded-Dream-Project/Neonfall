@@ -19,7 +19,7 @@ static void gen_init(void) {
     memset(g, 0, sizeof(*g));
     g->bldgMinW = 190.0f;  g->bldgMaxW = 460.0f;
     g->bldgMinH = 500.0f;  g->bldgMaxH = 1900.0f;
-    g->gapMin = 12.0f;     g->gapMax = 40.0f;      // pressed together
+    g->gapMin = 26.0f;     g->gapMax = 80.0f;      // sky shows between towers
     g->megaChance = 0.08f;
     g->megaMinH = 2100.0f; g->megaMaxH = 2900.0f;
     g->towerChanceMul = 1.0f;
@@ -47,12 +47,12 @@ static void gen_init(void) {
     g->shapeMix[BSHAPE_STALK_DISC] = 6;
     g->shapeMix[BSHAPE_STALK_RING] = 3;
     g->shapeMix[BSHAPE_TOWER] = 3;                 // podium platforms
-    g->silCellW[0][0] = 260; g->silCellW[0][1] = 600;
-    g->silCellW[1][0] = 220; g->silCellW[1][1] = 520;
-    g->silCellW[2][0] = 180; g->silCellW[2][1] = 440;
-    g->silH[0][0] = 90;  g->silH[0][1] = 260;
-    g->silH[1][0] = 110; g->silH[1][1] = 300;
-    g->silH[2][0] = 90;  g->silH[2][1] = 240;
+    g->silCellW[0][0] = 150; g->silCellW[0][1] = 340;   // v5: fill the sky
+    g->silCellW[1][0] = 130; g->silCellW[1][1] = 300;
+    g->silCellW[2][0] = 110; g->silCellW[2][1] = 260;
+    g->silH[0][0] = 110; g->silH[0][1] = 300;
+    g->silH[1][0] = 120; g->silH[1][1] = 330;
+    g->silH[2][0] = 100; g->silH[2][1] = 270;
     g->silMegaH[0] = 340; g->silMegaH[1] = 300; g->silMegaH[2] = 260;
     g->silKind[0] = SILK_DISC;
     g->silKind[1] = SILK_DISC;

@@ -25,14 +25,23 @@ f32 roads_pillar_x(i32 idx) {
 }
 
 void roads_pillar_geom(i32 idx, f32 deckY, f32 deckThick, PillarGeom *out) {
-    out->x = roads_pillar_x(idx) - 13.0f;   // 26 px thick concrete column
+    out->x = roads_pillar_x(idx) - 11.0f;   // 22 px slim concrete column
     out->y = deckY + deckThick;             // starts at the deck underside
     out->h = NF_Y_BUILD_BASE - out->y;      // ends exactly on the ground line
-    out->w = 26.0f;
+    out->w = 22.0f;
     out->capW = 42.0f;                      // capital under the deck
     out->capH = 10.0f;
     out->baseW = 44.0f;                     // plinth at the ground
     out->baseH = 24.0f;
+}
+
+// v5 shared fade rule: a pillar whose DECK lies far above the visible
+// area reads as a dark column crossing the whole frame for no reason —
+// it fades out. Shared by the draw path and --selftest-layout.
+f32 roads_pillar_deck_alpha(f32 deckY, f32 visTop) {
+    if (deckY > visTop + 80.0f) return 1.0f;    // deck on screen
+    if (deckY < visTop - 260.0f) return 0.0f;   // deck way above: no pillar
+    return nf_clampf((deckY - (visTop - 260.0f)) / 340.0f, 0.0f, 1.0f);
 }
 
 i32 roads_pillar_first(f32 x0) {
@@ -58,26 +67,67 @@ static void draw_highway(const View *v, WorldRect vis, f32 y, f32 thick,
         PillarGeom pg;
         roads_pillar_geom(p, y, thick, &pg);
         if (pg.x + pg.w < x0 || pg.x > x1) continue;
+        // v5: no pillar through the sky — fade out when its deck is off-screen
+        f32 pa = roads_pillar_deck_alpha(y, vis.y);
+        if (pa < 0.03f) continue;
+        u8 A = (u8)(255.0f * pa);
         // column
         DrawRectangle((int)vx(v, pg.x), (int)vy(v, pg.y),
-                      (int)(pg.w * z + 0.5f), (int)(pg.h * z + 0.5f), concrete);
+                      (int)(pg.w * z + 0.5f), (int)(pg.h * z + 0.5f),
+                      nf_fade(concrete, A));
+        // pour joints every ~150px: the column reads as segments
+        for (f32 jy = pg.y + 150.0f; jy < pg.y + pg.h - 40.0f; jy += 150.0f)
+            DrawRectangle((int)vx(v, pg.x), (int)vy(v, jy),
+                          (int)(pg.w * z + 0.5f), 1,
+                          nf_fade((Color){ 52, 54, 72, 255 }, A));
         // capital under the deck
         DrawRectangle((int)vx(v, pg.x + (pg.w - pg.capW) * 0.5f),
                       (int)vy(v, pg.y), (int)(pg.capW * z + 0.5f),
-                      (int)(pg.capH * z + 0.5f), (Color){ 42, 45, 60, 255 });
+                      (int)(pg.capH * z + 0.5f),
+                      nf_fade((Color){ 42, 45, 60, 255 }, A));
+        // hazard warning strip just under the capital (blinks slowly)
+        bool warn = fmodf(time * 0.8f + (p & 3) * 0.25f, 2.0f) < 1.0f;
+        DrawRectangle((int)vx(v, pg.x + 1.0f), (int)vy(v, pg.y + pg.capH + 4.0f),
+                      (int)((pg.w - 2.0f) * z + 0.5f),
+                      (int)nf_maxf(2.0f, 7.0f * z),
+                      nf_fade(warn ? (Color){ 240, 170, 40, 255 }
+                                   : (Color){ 90, 66, 22, 255 }, A));
         // plinth at the ground
         DrawRectangle((int)vx(v, pg.x + (pg.w - pg.baseW) * 0.5f),
                       (int)vy(v, pg.y + pg.h - pg.baseH),
                       (int)(pg.baseW * z + 0.5f), (int)(pg.baseH * z + 0.5f),
-                      (Color){ 38, 40, 54, 255 });
+                      nf_fade((Color){ 38, 40, 54, 255 }, A));
         // face highlight for volume
         DrawRectangle((int)vx(v, pg.x + 2.0f), (int)vy(v, pg.y),
                       (int)(3.0f * z + 0.5f), (int)(pg.h * z + 0.5f),
-                      (Color){ 46, 49, 66, 255 });
-        // cross brace
-        DrawLine((int)vx(v, pg.x - 8.0f), (int)vy(v, pg.y + 190.0f),
-                 (int)vx(v, pg.x + pg.w + 6.0f), (int)vy(v, pg.y + 60.0f),
-                 (Color){ 40, 42, 58, 255 });
+                      nf_fade((Color){ 46, 49, 66, 255 }, A));
+        // double cross bracing between the first two segments
+        for (int br = 0; br < 2; br++) {
+            f32 by0 = pg.y + 70.0f + br * 140.0f;
+            f32 by1 = by0 + 130.0f;
+            if (by1 > pg.y + pg.h - 30.0f) break;
+            DrawLine((int)vx(v, pg.x - 7.0f), (int)vy(v, by0),
+                     (int)vx(v, pg.x + pg.w + 5.0f), (int)vy(v, by1),
+                     nf_fade((Color){ 44, 46, 64, 255 }, A));
+            DrawLine((int)vx(v, pg.x - 7.0f), (int)vy(v, by1),
+                     (int)vx(v, pg.x + pg.w + 5.0f), (int)vy(v, by0),
+                     nf_fade((Color){ 44, 46, 64, 255 }, A));
+        }
+        // junction box with a blinking service LED at mid height
+        if (z >= 0.5f) {
+            f32 midY = pg.y + pg.h * 0.5f;
+            DrawRectangle((int)vx(v, pg.x + pg.w * 0.5f - 5.0f), (int)vy(v, midY),
+                          (int)nf_maxf(3.0f, 11.0f * z),
+                          (int)nf_maxf(3.0f, 14.0f * z),
+                          nf_fade((Color){ 30, 32, 44, 255 }, A));
+            bool led = fmodf(time * 1.7f + (p & 1) * 0.5f, 1.4f) < 0.5f;
+            if (led)
+                DrawRectangle((int)vx(v, pg.x + pg.w * 0.5f - 1.0f),
+                              (int)vy(v, midY + 3.0f),
+                              (int)nf_maxf(2.0f, 3.0f * z),
+                              (int)nf_maxf(2.0f, 3.0f * z),
+                              nf_fade((Color){ 90, 255, 140, 255 }, A));
+        }
     }
 
     // deck

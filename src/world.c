@@ -255,6 +255,17 @@ static void gen_buildings(World *w, Rng *r, const SceneryGen *gp, int scIdx) {
             if (mega && shape != BSHAPE_DOME && shape != BSHAPE_STACK)
                 bh = rng_range(r, gp->megaMinH, gp->megaMaxH);
 
+            // v5: a building may not poke past its district's end into the
+            // next district's strip (the last trial rect used to overhang by
+            // up to bldgMaxW, overlapping the neighbor's buildings)
+            if (x + bw > d->x1 - 4.0f) {
+                bw = d->x1 - 4.0f - x;
+                if (bw < 70.0f) {   // not enough room left in this district
+                    x = d->x1 + 10.0f;
+                    continue;
+                }
+            }
+
             // a trial rect may not STRADDLE the plaza start either: jump
             // past it, exactly like a road pad
             if (plazaGap && x < plazaX + plazaW && x + bw > plazaX) {
@@ -287,7 +298,7 @@ static void gen_buildings(World *w, Rng *r, const SceneryGen *gp, int scIdx) {
 
             b->district = (u8)di;
             b->seed = (u32)rng_next(r);
-            b->hasNeon = rng_chance(r, 0.55f);
+            b->hasNeon = rng_chance(r, scIdx == 0 ? 0.85f : 0.55f);
             b->neonColorIdx = (rng_next(r) & 1) != 0 ? (u8)1 : (u8)0;
             b->logoSide = rng_chance(r, mega ? 0.9f : 0.12f);
             b->tiers = mega ? 2 : (u8)rng_u32(r, 0, 2);

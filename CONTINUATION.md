@@ -262,3 +262,46 @@ rain/snow/embers are visible.
 All gates PASS: selftest-world (all 5 layouts), selftest-layout,
 selftest-ads, selftest-diff, budgets. What could NOT be verified here:
 visual quality (no eyes — geometry gates only) and real FPS (software GL).
+
+## v5 (2026-12-12): art-direction polish
+
+Owner complaints -> fixes (all pushed with tests):
+1. CLIPPED TEXT: ad_line_centered now shrinks to fit (the "PULSEC" bug);
+   new FONT-LAYER AUDIT (nf_text_push_container + MeasureTextEx, 4px
+   padding) wired into --selftest-layout — every ad text, logo/price tile,
+   the ticker and the HUD readouts are checked each run; scrolling windows
+   (LED/news/ticker) are width-exempt by design. It caught + fixed two
+   genuinely clipped HUD readouts (TOD/WX line, FPS counters).
+2. CRYO DOMES: rewritten as glass — bright rim line, meridian ribs +
+   latitude rings, two-tone teal glass, specular highlight arcs, lit
+   interiors with tiny buildings, trees and light dots.
+3. ORBITAL: parallax skyline is 3 layers of slender stalk towers with
+   disc/ring crowns, second pods, skybridges and floating platforms;
+   far layers are light blue with deep aerial perspective; cells tightened
+   to fill the empty gap. The ringed planet keeps its ad keep-out.
+4. MEGACITY: per-building window palettes (warm white/cyan/magenta/green/
+   amber), ~1 in 6 rows fully dark, neon roofline strips on every tier,
+   85% neon chance, big vertical neon signs (up to 480px) on tall towers,
+   gaps widened to 26-80px so sky shows between towers; foundations got
+   concrete pour joints; new window-grid invariant test (no lit windows
+   below the street line).
+5. PILLARS: slimmer (22px), every 320px (was 240px/26px), pour joints,
+   double cross-bracing, blinking hazard warning strip, junction box with
+   service LED — and pillars whose deck is off-screen now FADE OUT
+   (shared roads_pillar_deck_alpha; tested: street framing fully faded,
+   overview framing solid).
+6. ADS: every ad shows a BRAND (brand rows on PRICE/STARS/HOLO, brand
+   strips on posters/banners); tilted parallelogram holo variant; varied
+   poster heights 96-112; megacity facade banners up to 480px. Bonus bug
+   found by the overlap test: buildings could overhang the NEXT DISTRICT
+   by up to bldgMaxW — clamped, and --selftest-world now asserts no
+   building overlaps. Ad sign widths can no longer exceed their facade.
+7. SCREENSHOTS: --selftest-shots now writes 30 PNGs — six per scenery from
+   NEW camera positions (street/cluster/overview/heavy/zoom-0.35/cluster2).
+8. itest_p3: waits for the synchronous "GEN scenery N" line after a click
+   instead of the next shot line (which reported one cycle late).
+
+Known-not-verified: visual quality (no eyes), real FPS, itest_p3 was
+re-patched but not re-run end-to-end this session, budgets not re-measured
+after v5 (v4 headroom was D242/PRM21.2k vs bars 400/25k; v5 adds ~30 prims
+per branded ad and ~10 per pillar, within that headroom).

@@ -130,10 +130,13 @@ void bb_text_layout(const Billboard *bb, f32 sw, f32 sh, BbTextLayout *t) {
         char brand[48];
         const char *line;
         bb_split_message(bb->text, brand, sizeof(brand), &line);
+        // v5: the bottom 16px is a brand strip (the slogan owner), so the
+        // word stack lives in the remaining height
+        f32 stackH = sh - 18.0f;
         f32 rowH = t->fs * 1.18f;
-        if (rowH * words > sh - 8.0f) {
+        if (rowH * words > stackH) {
             t->fits = false;
-            t->fs = (sh - 8.0f) / (words * 1.18f);
+            t->fs = stackH / (words * 1.18f);
             rowH = t->fs * 1.18f;
         }
         // widest word must fit the width
@@ -485,10 +488,15 @@ Billboards *billboards_create(World *w, u64 seed) {
                        (u32)rng_next(&r), msg);
         }
 
-        // --- vertical banner: a complete slogan, one word per row
+        // --- vertical banner: a complete slogan, one word per row.
+        // NEON MEGACITY towers get BIG vertical neon signs (up to 480px).
         if (bd->w >= 190.0f && rng_chance(&r, 0.72f)) {
             f32 bw = rng_range(&r, 86.0f, 112.0f);
             f32 bh = rng_range(&r, 190.0f, 340.0f);
+            if (scenery_current() == 0 && bd->h >= 1000.0f && rng_chance(&r, 0.7f)) {
+                bh = rng_range(&r, 360.0f, 480.0f);
+                bw = rng_range(&r, 110.0f, 140.0f);
+            }
             f32 fsn = bb_kind_fs(BB_BANNER, bw, bh);
             const AdSlogan *sl = ad_slogan_for_px(di, bw - 10.0f, bh - 12.0f, fsn);
             if (sl) {
@@ -505,7 +513,7 @@ Billboards *billboards_create(World *w, u64 seed) {
 
         // --- floating holo ad in front of the facade (framed panel; draws
         // logo + tagline, so the picker measures the tagline only)
-        if (rng_chance(&r, 0.50f)) {
+        if (rng_chance(&r, 0.62f)) {
             f32 hw = rng_range(&r, 150.0f, 220.0f);
             f32 hh = rng_range(&r, 96.0f, 140.0f);
             f32 fsn = bb_kind_fs(BB_HOLO, hw, hh);
@@ -539,11 +547,12 @@ Billboards *billboards_create(World *w, u64 seed) {
 
         // --- awning strip signs: neon strips at awning height, a second
         // street-level row on the same facades (own vertical band)
-        if (bd->w >= 195.0f && rng_chance(&r, 0.90f) && bd->w - 52.0f >= 190.0f) {
+        if (bd->w >= 195.0f && bd->w - 52.0f >= 210.0f) {   // every facade
             f32 inset = 26.0f, avail = bd->w - 2.0f * inset;
             f32 sh = rng_range(&r, 34.0f, 46.0f);
-            f32 sw = nf_clampf(rng_range(&r, 220.0f, nf_minf(avail, 340.0f)),
-                               200.0f, avail);
+            // never wider than the facade (nf_clampf's lo used to push
+            // narrow facades past their own edge — v5 overlap bug)
+            f32 sw = nf_minf(rng_range(&r, 220.0f, nf_minf(avail, 340.0f)), avail);
             f32 ax = bd->x + inset + (avail - sw) * rng_f32(&r);
             f32 ay = rng_range(&r, NF_SIGN_AWNING_TOP, NF_SIGN_AWNING_BOT - sh);
             f32 fsn = bb_kind_fs(BB_STREET, sw, sh);
@@ -555,21 +564,20 @@ Billboards *billboards_create(World *w, u64 seed) {
         // --- street-level neon shop signs: fixed band at storefront height,
         // BRAND over TAGLINE (two rows, taller panels than v3). Wide facades
         // get a second sign in the space right of the first.
-        if (bd->w >= 195.0f && bd->w - 52.0f >= 190.0f) {
+        if (bd->w >= 195.0f && bd->w - 52.0f >= 220.0f) {
             f32 inset = 26.0f, avail = bd->w - 2.0f * inset;
             f32 sh = rng_range(&r, 52.0f, 68.0f);
             f32 sy = rng_range(&r, NF_SIGN_STREET_TOP,
                                NF_SIGN_STREET_BOT - sh);
-            f32 sw1 = nf_clampf(rng_range(&r, 220.0f, nf_minf(avail, 360.0f)),
-                                210.0f, avail);
+            f32 sw1 = nf_minf(rng_range(&r, 220.0f, nf_minf(avail, 360.0f)),
+                              avail);
             f32 sx1 = bd->x + inset + (avail - sw1) * rng_f32(&r);
             f32 fsn = bb_kind_fs(BB_STREET, sw1, sh);
             if (ad_msg(di, sw1 - 12.0f, fsn, false, msg))
                 add_bb(b, (i16)i, sx1, sy, sw1, sh, BB_STREET, (u8)corp,
                        (u32)rng_next(&r), msg);
             if (bd->w >= 420.0f && rng_chance(&r, 1.0f)) {
-                f32 sw2 = nf_clampf(rng_range(&r, 230.0f, 290.0f),
-                                    210.0f, 290.0f);
+                f32 sw2 = nf_minf(rng_range(&r, 230.0f, 290.0f), avail);
                 f32 room = bd->x + bd->w - inset - (sx1 + sw1 + 24.0f);
                 if (room >= sw2) {
                     f32 sx2 = sx1 + sw1 + 24.0f + (room - sw2) * rng_f32(&r);
@@ -643,13 +651,15 @@ Billboards *billboards_create(World *w, u64 seed) {
         bool poster = true;   // every lamp slot carries a slogan poster
         const AdSlogan *sl = NULL;
         f32 fw = poster ? rng_range(&r, 86.0f, 108.0f) : 52.0f + (hsh & 15);
-        f32 fh = poster ? rng_range(&r, 104.0f, 128.0f)
+        // the lamp band is 130px tall — a poster must fit it with a buffer
+        // (v5 bug: 150px posters overflowed the band into the facade zone)
+        f32 fh = poster ? rng_range(&r, 96.0f, 112.0f)
                         : nf_clampf(fw * 1.3f, 64.0f, 96.0f);
         if (poster) {
             f32 fsn = nf_clampf(fw * 0.26f, 16.0f, 22.0f);
             sl = ad_slogan_for_px(di_of(w, lx), fw - 10.0f, fh - 10.0f, fsn);
         }
-        f32 fy = rng_range(&r, NF_SIGN_LAMP_TOP, NF_SIGN_LAMP_BOT - fh);
+        f32 fy = rng_range(&r, NF_SIGN_LAMP_TOP + 2.0f, NF_SIGN_LAMP_BOT - fh - 6.0f);
         if (sl) {
             add_bb(b, -1, lx + 12.0f, fy, fw, fh, BB_BANNER, (u8)corp,
                    hsh ^ (u32)rng_next(&r), sl->words);
@@ -664,7 +674,7 @@ Billboards *billboards_create(World *w, u64 seed) {
     // overlap) — the ad-dense streets the owner asked for
     for (i32 l = -1; l < (i32)(NF_WORLD_W / 300.0f) + 1; l++) {
         u32 hsh = nf_hash_u32((u32)l * 40503u + 991u);
-        if ((((l % 2) + 2) % 2) != 0) continue;   // every other cell
+        if ((((l % 4) + 4) % 4) == 3) continue;   // 3 of 4 cells
         f32 px0 = l * 300.0f + 232.0f;
         f32 px1 = l * 300.0f + 240.0f + 108.0f;
         bool blocked = false;
@@ -676,10 +686,10 @@ Billboards *billboards_create(World *w, u64 seed) {
         int di = world_district_at(w, l * 300.0f + 240.0f);
         int corp = w->districts[di].corpIndex;
         f32 pw = rng_range(&r, 86.0f, 108.0f);
-        f32 ph = rng_range(&r, 104.0f, 128.0f);
+        f32 ph = rng_range(&r, 96.0f, 112.0f);
         f32 fsn = nf_clampf(pw * 0.26f, 16.0f, 22.0f);
         const AdSlogan *sl = ad_slogan_for_px(di, pw - 10.0f, ph - 10.0f, fsn);
-        f32 py = rng_range(&r, NF_SIGN_LAMP_TOP, NF_SIGN_LAMP_BOT - ph);
+        f32 py = rng_range(&r, NF_SIGN_LAMP_TOP + 2.0f, NF_SIGN_LAMP_BOT - ph - 6.0f);
         if (sl) {
             add_bb(b, -1, l * 300.0f + 240.0f, py, pw, ph, BB_BANNER,
                    (u8)corp, hsh ^ (u32)rng_next(&r), sl->words);
@@ -745,8 +755,13 @@ static void bb_glow(f32 cx, f32 cy, f32 r, Color c, f32 a) {
 // Draw one text line centered in a rect (the caller has already shrunk fs).
 static void ad_line_centered(const char *text, f32 sx, f32 sy, f32 sw, f32 sh,
                              f32 fs, Color c) {
+    // v5: shrink to fit — centered text used to draw at the caller's size
+    // and could clip both sides (the "PULSEC" screenshot)
     f32 w = nf_text_size(text, fs).x;
-    nf_text_ex(text, (Vector2){ sx + (sw - w) * 0.5f, sy + (sh - fs) * 0.5f },
+    if (w > sw - 8.0f && w > 0.01f)
+        fs = nf_maxf(9.0f, fs * (sw - 8.0f) / w);
+    f32 w2 = nf_text_size(text, fs).x;
+    nf_text_ex(text, (Vector2){ sx + (sw - w2) * 0.5f, sy + (sh - fs) * 0.5f },
                fs, c, fs * 0.06f);
 }
 
@@ -824,6 +839,11 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
         BbTextLayout t;
         bb_text_layout(bb, sw, sh, &t);
         if (bb->text[0] != '\0' && t.fs >= 16.0f) nf_stats_add(NF_ST_ADS16, 1);
+        // v5 audit: every text of this ad must fit the panel (scrolling
+        // kinds are width-exempt — their window is scissored by design)
+        nf_text_push_container(
+            (Rectangle){ (f32)sx, (f32)sy, sw, sh },
+            bb->kind == BB_LED || bb->kind == BB_NEWS);
 
         // panel + border for EVERY kind (the holo uses a translucent field)
         if (bb->kind == BB_HOLO) {
@@ -875,14 +895,17 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
         }
         case BB_PRICE: {
             f32 fs = t.fs;
-            f32 logoSize = sh * 0.3f;
-            corps_draw_logo(bb->corp, sx + sw * 0.5f, sy + sh * 0.26f,
+            f32 logoSize = sh * 0.22f;
+            corps_draw_logo(bb->corp, sx + sw * 0.5f, sy + sh * 0.15f,
                             logoSize, txt, light);
             char brand[48];
             const char *line;
             bb_split_message(bb->text, brand, sizeof(brand), &line);
-            ad_line_centered(line, sx + 10, sy + sh * 0.42f, sw - 20,
-                             sh * 0.3f, fs, txt);
+            ad_line_centered(brand[0] ? brand : corp->name,   // v5: brand row
+                             sx + 10, sy + sh * 0.26f, sw - 20,
+                             sh * 0.16f, nf_clampf(sh * 0.15f, 12.0f, 20.0f), txt);
+            ad_line_centered(line, sx + 10, sy + sh * 0.44f, sw - 20,
+                             sh * 0.24f, fs, txt);
             // price countdown: 9999.99 -> real price, loops
             f32 cycle = fmodf(time * 0.55f + (bb->seed % 97) * 0.2f, 6.0f);
             int price = 9999 - (int)(cycle / 6.0f * 9500);
@@ -910,6 +933,9 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
             char brand[48];
             const char *line;
             bb_split_message(bb->text, brand, sizeof(brand), &line);
+            ad_line_centered(brand[0] ? brand : corp->name,   // v5: brand row
+                             sx + pad, sy + sh * 0.50f, sw - 2 * pad,
+                             sh * 0.14f, nf_clampf(sh * 0.14f, 12.0f, 20.0f), txt);
             ad_line_centered(line, sx + pad, ty, sw - 2 * pad, th, fs, txt);
             // bouncing "product icon"
             f32 bounce = fabsf(sinf(time * 2.6f + (bb->seed % 71)));
@@ -945,7 +971,8 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
             int slices = 4;
             for (int s = 0; s < slices; s++) {
                 u32 hsh = nf_hash_u32(bb->seed + (u32)s * 131 + (u32)(time * 9.0f));
-                f32 jx = ((hsh & 15) - 8) * 0.9f * z;
+                // v5: jitter stays inside the audit's 4px padding margin
+                f32 jx = nf_clampf(((hsh & 15) - 8) * 0.9f * z, -3.5f, 3.5f);
                 int scy = (int)(sy + sh * s / slices);
                 int sch = (int)(sh / slices) + 1;
                 int cxs = (int)sx + 1, cws = (int)sw - 1;
@@ -983,7 +1010,8 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
             f32 rowH = fs * 1.18f;
             int words = word_count(line);
             if (words < 1) words = 1;
-            f32 startY = sy + (sh - rowH * words) * 0.5f;
+            f32 stackH = sh - 18.0f;   // v5: brand strip owns the bottom
+            f32 startY = sy + (stackH - rowH * words) * 0.5f;
             const char *p = line;
             for (int row = 0; row < words; row++) {
                 while (*p == ' ') p++;
@@ -1001,6 +1029,15 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
                                             startY + row * rowH },
                            fs, nf_fade(corp->logo, (u8)(235 * light * flick)),
                            fs * 0.06f);
+            }
+            // v5 brand strip: the sign owner's name, bottom of the poster
+            if (sh > 60.0f) {
+                DrawRectangle((int)sx, (int)(sy + sh - 16.0f), (int)sw + 1, 16,
+                              nf_fade(frame, (u8)(150 * fade)));
+                ad_line_centered(corp->name, sx + 2.0f, sy + sh - 15.0f,
+                                 sw - 4.0f, 14.0f,
+                                 nf_clampf(8.0f, 8.0f, 12.0f),
+                                 nf_fade(txt, 200));
             }
             break;
         }
@@ -1110,25 +1147,42 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
             break;
         }
         case BB_HOLO: {
-            // floating hologram: translucent framed panel + logo + tagline
+            // floating hologram: translucent framed panel + logo + brand +
+            // tagline. One in four is a TILTED panel (angled parallelogram
+            // frame) so the holo band is not a row of identical rectangles.
             f32 cx = sx + sw * 0.5f;
             f32 cy = sy + sh * 0.5f;
+            bool tilted = ((bb->seed >> 5) & 3) == 2;
+            if (tilted) {
+                f32 skew = sw * 0.10f;
+                Vector2 p0 = { sx + skew, sy }, p1 = { sx + sw + skew, sy };
+                Vector2 p2 = { sx + sw - skew, sy + sh }, p3 = { sx - skew, sy + sh };
+                DrawLineEx(p0, p1, 2.0f, frame);
+                DrawLineEx(p1, p2, 2.0f, frame);
+                DrawLineEx(p2, p3, 2.0f, frame);
+                DrawLineEx(p3, p0, 2.0f, frame);
+            }
             if (env->glowOn)
                 bb_glow(cx, cy, (sw + sh) * 0.35f, corp->primary, 0.12f * light);
-            corps_draw_logo(bb->corp, cx, sy + sh * 0.32f, sh * 0.22f,
+            corps_draw_logo(bb->corp, cx, sy + sh * 0.26f, sh * 0.16f,
                             nf_fade(corp->logo, (u8)(210 * light)), light);
             f32 fs = t.fs;
             char brand[48];
             const char *line;
             bb_split_message(bb->text, brand, sizeof(brand), &line);
-            ad_line_centered(line, sx + 8, sy + sh * 0.48f, sw - 16,
-                             sh * 0.44f, fs,
+            ad_line_centered(brand[0] ? brand : corp->name,   // v5: brand row
+                             sx + 8, sy + sh * 0.38f, sw - 16,
+                             sh * 0.14f, nf_clampf(sh * 0.13f, 11.0f, 18.0f),
+                             nf_fade(corp->logo, (u8)(210 * light)));
+            ad_line_centered(line, sx + 8, sy + sh * 0.54f, sw - 16,
+                             sh * 0.38f, fs,
                              nf_fade(corp->logo, (u8)(190 * light)));
             break;
         }
         default:
             break;
         }
+        nf_text_pop_container();   // v5 audit scope: this ad's panel
     }
 }
 

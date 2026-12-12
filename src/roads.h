@@ -22,6 +22,9 @@ typedef struct PillarGeom {
 } PillarGeom;
 
 f32  roads_pillar_x(i32 idx);                 // world x of pillar #idx
+// v5: pillars whose deck is far above the visible area fade out (draw and
+// --selftest-layout share this rule so no pillar crosses the bare sky)
+f32  roads_pillar_deck_alpha(f32 deckY, f32 visTop);
 void roads_pillar_geom(i32 idx, f32 deckY, f32 deckThick, PillarGeom *out);
 i32  roads_pillar_first(f32 x0);              // first index with x >= x0
 

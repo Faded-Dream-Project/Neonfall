@@ -334,24 +334,30 @@ static void pool_build(AdPool *p, int district, u8 corp, const void *table,
     }
 }
 
-#define PICK_RING 10
-static u16 s_ring[NF_DISTRICT_COUNT][PICK_RING];
-static int s_ringHead[NF_DISTRICT_COUNT];
+#define PICK_RING 14
+// ONE global ring over the line-table indices: generation walks the whole
+// world in x order, so "picked recently" means "drawn nearby" — a line
+// cannot appear three times in one zoom-1 view, even across a district
+// boundary (citywide lines live in every district pool).
+static u16 s_ring[PICK_RING];
+static int s_ringHead;
 
 static bool in_ring(int d, int idx) {
+    (void)d;
     for (int i = 0; i < PICK_RING; i++)
-        if (s_ring[d][i] == (u16)idx) return true;
+        if (s_ring[i] == (u16)idx) return true;
     return false;
 }
 
 static void ring_push(int d, int idx) {
-    s_ring[d][s_ringHead[d]] = (u16)idx;
-    s_ringHead[d] = (s_ringHead[d] + 1) % PICK_RING;
+    (void)d;
+    s_ring[s_ringHead] = (u16)idx;
+    s_ringHead = (s_ringHead + 1) % PICK_RING;
 }
 
 static void ring_clear(void) {
     memset(s_ring, 0, sizeof(s_ring));
-    memset(s_ringHead, 0, sizeof(s_ringHead));
+    s_ringHead = 0;
 }
 
 void adcopy_init(u64 seed, const u8 *corpOfDistrict, int districtCount) {

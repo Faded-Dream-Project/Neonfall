@@ -7,6 +7,7 @@
 #include "render.h"
 
 #include "app.h"
+#include "scenery.h"
 #include "scenery_gen.h"
 #include "sky.h"
 #include "ground.h"
@@ -58,6 +59,11 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
         if (it->corpTint != 255)
             col = nf_lerp_color(col, corps_get(it->corpTint)->secondary, 0.06f);
         col = nf_lerp_color(col, env->sky[2], day);
+        // v5: ORBITAL far layers go light and blue — deep aerial perspective
+        if (scenery_current() == 1 && l->parallax < 0.4f) {
+            col = nf_lerp_color(col, (Color){ 158, 196, 224, 255 }, 0.42f);
+            haze = nf_clampf(haze + 0.22f, 0.0f, 0.92f);
+        }
 
         int sx = (int)(origin.x + it->x * zoom);
         int sy = (int)(origin.y + it->y * zoom);
@@ -104,13 +110,35 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
             break;
         }
         case SILK_DISC: {
-            // disc on a stalk
+            // v5: SLENDER orbital tower — thin stalk, disc crown, a second
+            // pod, a skybridge to the neighbor and a floating platform,
+            // so the skyline reads as architecture, not tents
             f32 cx = (f32)sx + sw * 0.5f;
-            DrawRectangle((int)(cx - sw * 0.10f), sy, (int)(sw * 0.2f) + 1, sh, col);
-            DrawRectangle((int)(cx - sw * 0.5f), (int)(sy + sh * 0.04f),
-                          sw, (int)(sh * 0.16f) + 1, col);
-            DrawRectangle((int)(cx - sw * 0.36f), (int)(sy + sh * 0.20f),
-                          (int)(sw * 0.72f) + 1, (int)(sh * 0.10f) + 1, colBot);
+            int stalkW = (int)nf_maxf(2.0f, sw * 0.10f) + 1;
+            DrawRectangle((int)(cx - stalkW * 0.5f), sy, stalkW, sh, col);
+            // main disc crown
+            DrawRectangle((int)(cx - sw * 0.5f), (int)(sy + sh * 0.02f),
+                          sw, (int)(sh * 0.14f) + 1, col);
+            DrawRectangle((int)(cx - sw * 0.40f), (int)(sy + sh * 0.16f),
+                          (int)(sw * 0.80f) + 1, (int)(sh * 0.05f) + 1, colBot);
+            // ring crown on some towers
+            if ((it->seed & 3) == 0) {
+                DrawCircleLines((int)cx, (int)(sy + sh * 0.06f),
+                                (int)(sw * 0.34f), colBot);
+            }
+            // second pod further down
+            DrawRectangle((int)(cx - sw * 0.30f), (int)(sy + sh * 0.40f),
+                          (int)(sw * 0.60f) + 1, (int)(sh * 0.06f) + 1, colBot);
+            // skybridge to the right neighbor + floating platform
+            if (((it->seed >> 5) & 3) != 0) {
+                DrawRectangle((int)(cx + sw * 0.34f), (int)(sy + sh * 0.52f),
+                              (int)(sw * 0.9f), (int)nf_maxf(1.0f, sh * 0.03f) + 1,
+                              nf_fade(col, 170));
+            }
+            if (((it->seed >> 9) & 3) == 1) {
+                DrawRectangle((int)(cx + sw * 0.55f), (int)(sy + sh * 0.70f),
+                              (int)(sw * 0.34f) + 1, (int)(sh * 0.04f) + 1, colBot);
+            }
             break;
         }
         case SILK_SPIRE: {

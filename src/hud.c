@@ -429,6 +429,7 @@ void hud_draw(Hud *h, App *app) {
     Rectangle tl = hud_rect_topleft(app);
     DrawRectangle((int)tl.x, (int)tl.y, (int)tl.width, (int)tl.height, HUD_PANEL);
     hud_frame(tl, HUD_CYAN);
+    nf_text_push_container(tl, false);   // v5 audit: readouts must fit
     draw_clock(&app->env, tl.x + 10.0f * ui, tl.y + 10.0f * ui, ui);
     nf_text(TextFormat("SEED %llu", (unsigned long long)app->seed),
             tl.x + 10.0f * ui, tl.y + 46.0f * ui, 11.0f * ui, HUD_DIM);
@@ -436,26 +437,48 @@ void hud_draw(Hud *h, App *app) {
                        app->cam.zoom),
             tl.x + 10.0f * ui, tl.y + 66.0f * ui, 11.0f * ui, HUD_TEXT);
 
+    nf_text_pop_container();   // end of the topleft readout scope
+
     // ---- top-right: environment readout + fps/elements ----------------------
     Rectangle tr = hud_rect_topright(app);
     DrawRectangle((int)tr.x, (int)tr.y, (int)tr.width, (int)tr.height, HUD_PANEL);
     hud_frame(tr, HUD_CYAN);
-    nf_text(TextFormat("TOD %-6s  WX %-6s", env_tod_name(&app->env),
-                       env_weather_name(&app->env)),
-            tr.x + 10.0f * ui, tr.y + 10.0f * ui, 11.0f * ui, HUD_TEXT);
-    nf_text(TextFormat("SEASON %-7s", env_season_name(&app->env)),
-            tr.x + 10.0f * ui, tr.y + 28.0f * ui, 11.0f * ui, HUD_TEXT);
-    if (app->showFps) {
-        nf_text(TextFormat("%d FPS  DC %d  API %d  PRM %d", GetFPS(),
-                           nf_stats_get(NF_ST_DRAWS), nf_stats_get(NF_ST_API),
-                           nf_stats_get(NF_ST_PRIMS)),
-                tr.x + 10.0f * ui, tr.y + 46.0f * ui, 11.0f * ui, HUD_CYAN);
-        nf_text(TextFormat("SKY%d B%d BB%d C%d P%d", nf_stats_get(NF_ST_SKY),
-                           nf_stats_get(NF_ST_BUILDINGS),
-                           nf_stats_get(NF_ST_BILLBOARDS), nf_stats_get(NF_ST_CARS),
-                           nf_stats_get(NF_ST_PEOPLE)),
-                tr.x + 10.0f * ui, tr.y + 64.0f * ui, 10.0f * ui, HUD_DIM);
+    nf_text_push_container(tr, false);   // v5 audit: readouts must fit
+    {
+        // v5: the two readout lines shrink to fit the panel (they used to
+        // clip at the right edge — caught by the text audit)
+        char l1[64], l2[64];
+        snprintf(l1, sizeof(l1), "TOD %-6s  WX %-6s", env_tod_name(&app->env),
+                 env_weather_name(&app->env));
+        snprintf(l2, sizeof(l2), "SEASON %-7s", env_season_name(&app->env));
+        f32 fs = 11.0f * ui;
+        f32 w1 = nf_text_size(l1, fs).x;
+        f32 avail = tr.width - 20.0f * ui;
+        if (w1 > avail) fs = fs * avail / w1;
+        f32 w2 = nf_text_size(l2, fs).x;
+        if (w2 > avail) fs = fs * avail / w2;
+        nf_text(l1, tr.x + 10.0f * ui, tr.y + 10.0f * ui, fs, HUD_TEXT);
+        nf_text(l2, tr.x + 10.0f * ui, tr.y + 28.0f * ui, fs, HUD_TEXT);
     }
+    if (app->showFps) {
+        // v5: shrink to fit — the counters grow past the panel on busy frames
+        char f1[64], f2[64];
+        snprintf(f1, sizeof(f1), "%d FPS  DC %d  API %d  PRM %d", GetFPS(),
+                 nf_stats_get(NF_ST_DRAWS), nf_stats_get(NF_ST_API),
+                 nf_stats_get(NF_ST_PRIMS));
+        snprintf(f2, sizeof(f2), "SKY%d B%d BB%d C%d P%d", nf_stats_get(NF_ST_SKY),
+                 nf_stats_get(NF_ST_BUILDINGS),
+                 nf_stats_get(NF_ST_BILLBOARDS), nf_stats_get(NF_ST_CARS),
+                 nf_stats_get(NF_ST_PEOPLE));
+        f32 ffs = 11.0f * ui;
+        f32 avail = tr.width - 20.0f * ui;
+        f32 w1 = nf_text_size(f1, ffs).x, w2 = nf_text_size(f2, ffs).x;
+        f32 worst = nf_maxf(w1, w2);
+        if (worst > avail) ffs *= avail / worst;
+        nf_text(f1, tr.x + 10.0f * ui, tr.y + 46.0f * ui, ffs, HUD_CYAN);
+        nf_text(f2, tr.x + 10.0f * ui, tr.y + 64.0f * ui, ffs, HUD_DIM);
+    }
+    nf_text_pop_container();   // end of the topright readout scope
 
     // ---- top-center: district + corp -----------------------------------------
     int di = world_district_at(&app->world, app->cam.x);
@@ -467,7 +490,9 @@ void hud_draw(Hud *h, App *app) {
     Rectangle tc = hud_rect_topcenter(app, tw);
     DrawRectangle((int)tc.x, (int)tc.y, (int)tc.width, (int)tc.height, HUD_PANEL);
     hud_frame(tc, HUD_MAG);
+    nf_text_push_container(tc, false);   // v5 audit scope
     nf_text(dtxt, tc.x + 34.0f * ui, tc.y + 6.0f * ui, 14.0f * ui, HUD_MAG);
+    nf_text_pop_container();
     corps_draw_logo(d->corpIndex, tc.x + 16.0f * ui, tc.y + 13.0f * ui, 14, c->primary, 1.0f);
 
     // ---- bottom: news ticker + minimap ---------------------------------------
@@ -479,8 +504,10 @@ void hud_draw(Hud *h, App *app) {
     f32 off = fmodf(app->uiTime * 60.0f, hw + tick.width - 60.0f * ui);
     BeginScissorMode((int)(tick.x + 40.0f * ui), (int)tick.y,
                      (int)(tick.width - 44.0f * ui), (int)tick.height);
+    nf_text_push_container(tick, true);   // scrolling: width-exempt by design
     nf_text(head, tick.x + tick.width - off, tick.y + 4.0f * ui, 11.0f * ui,
             (Color){ 160, 220, 235, 230 });
+    nf_text_pop_container();
     EndScissorMode();
 
     // minimap: whole world, district colors by corp, viewport rect

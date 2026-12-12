@@ -26,4 +26,13 @@ void nf_text_ex(const char *text, Vector2 pos, float size, Color tint,
 // Unload the atlas.
 void nf_font_shutdown(void);
 
+// --- v5 text audit (--selftest-layout) ----------------------------------
+// Begin recording; every nf_text/nf_text_ex call must fit its innermost
+// pushed container (4 px padding). Scrolling containers (LED / ticker) are
+// width-exempt, height still checked.
+void nf_text_audit_begin(void);
+void nf_text_audit_end(int *violations, const char **firstBad);
+void nf_text_push_container(Rectangle r, bool scrolling);
+void nf_text_pop_container(void);
+
 #endif // NF_FONT_H

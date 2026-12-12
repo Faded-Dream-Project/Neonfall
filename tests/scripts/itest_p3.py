@@ -56,6 +56,7 @@ def main():
         text=True, bufsize=1)
 
     shots = []          # (frame, scr, path)
+    gens = []           # v5: scenery names from "GEN" lines
     buttons = {}        # act -> (x, y)
 
     def read_output():
@@ -64,6 +65,9 @@ def main():
             if m:
                 frame = int(re.search(r"shot_(\d+)", m.group(1)).group(1))
                 shots.append((frame, m.group(2), m.group(1)))
+            m = re.search(r"GEN scenery \d+ \(([A-Z ]+)\)", line)
+            if m:
+                gens.append(m.group(1).strip().lower().replace(" ", "_"))
             for x, y, w, h, act in re.findall(r"BTN (-?\d+) (-?\d+) (\d+) (\d+) (\d+)", line):
                 a = int(act)
                 if ACT_SCENERY0 <= a < ACT_SCENERY0 + 5:
@@ -96,10 +100,19 @@ def main():
     time.sleep(4.0)
 
     def wait_for_scenery(target, timeout=50):
+        # v5: the REGENERATING switch prints "GEN scenery N (NAME)" the
+        # moment the click registers — wait for that (waiting for the next
+        # shot line reported one shot-cycle late under software GL), then
+        # confirm with a shot if one arrives in time
         t0 = time.time()
+        n0 = len(gens)
         while time.time() - t0 < timeout:
-            if shots and shots[-1][1] == target:
-                return shots[-1]
+            if len(gens) > n0 and gens[-1] == target:
+                time.sleep(1.5)   # let one shot land for the evidence path
+                for fr, scr, path in reversed(shots):
+                    if scr == target:
+                        return (fr, scr, path)
+                return shots[-1] if shots else None
             time.sleep(0.5)
         return shots[-1] if shots else None
 

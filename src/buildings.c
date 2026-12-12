@@ -72,7 +72,19 @@ static void draw_windows(const Building *b, const Tier *t, const District *d,
     f32 padX = (t->w - cols * cell) * 0.5f;
     f32 padY = (t->h - rows * cell) * 0.5f;
     const SceneryDef *scw = scenery_active();
-    Color tint = scw->windowTint.a != 0 ? scw->windowTint : d->windowTint;
+    // v5: every building picks its own window palette (warm white / cyan /
+    // magenta / green / amber) instead of one district-wide orange
+    static const Color WINPAL[5] = {
+        { 255, 219, 170, 255 },   // warm white
+        { 150, 236, 255, 255 },   // cyan
+        { 255, 140, 245, 255 },   // magenta
+        { 145, 255, 195, 255 },   // green
+        { 255, 190, 100, 255 },   // amber
+    };
+    Color base = WINPAL[bhash(b->seed, 991u) % 5];
+    Color tint = scw->windowTint.a != 0
+                    ? scw->windowTint
+                    : nf_lerp_color(base, d->windowTint, 0.30f);
     u8 alpha = (u8)(225.0f * env->windows * dl);
     u32 seedX = (u32)(t->x * 0.13f);
     for (int r = 0; r < rows; r++) {
@@ -80,7 +92,9 @@ static void draw_windows(const Building *b, const Tier *t, const District *d,
         int runStart = 0;
         for (int c = 0; c <= cols; c++) {
             bool lit = false;
-            if (c < cols) {
+            // v5 dark floors: about one row in six is switched off entirely
+            bool darkFloor = (bhash(b->seed, (u32)r + 4242u) & 7u) == 5u;
+            if (c < cols && !darkFloor) {
                 u32 h = bhash(b->seed + seedX + (u32)r * 131u, (u32)c * 17u);
                 lit = ((h & 0xffffu) / 65536.0f) < d->windowDensity;
                 // flicker windows: about one per 8 rows, phase from the hash
@@ -189,6 +203,13 @@ static void draw_neon(const Building *b, const Tier *tiers, int nTiers,
     DrawRectangle((int)vx(v, t->x + t->w - 3.0f), (int)vy(v, t->y),
                   (int)(3 * zoom + 0.5f), (int)(t->h * zoom),
                   nf_fade(neon, (u8)(a * 0.7f)));
+    // v5: bright roofline neon on EVERY tier — the cyberpunk silhouette
+    for (int ti = 0; ti < nTiers; ti++) {
+        const Tier *tt = &tiers[ti];
+        DrawRectangle((int)vx(v, tt->x), (int)vy(v, tt->y),
+                      (int)(tt->w * zoom), (int)nf_maxf(1.0f, 3.4f * zoom),
+                      nf_fade(neon, (u8)(a * 1.25f)));
+    }
     // horizontal cap under the first setback
     if (nTiers > 1) {
         DrawRectangle((int)vx(v, t->x), (int)vy(v, t->y + t->h - 3.0f),
@@ -339,38 +360,83 @@ static void draw_shape_body(const Building *b, const District *d, const Tier *t,
         break;
     }
     case BSHAPE_DOME: {
-        // giant glass dome: shell + lit interior with tiny buildings
+        // v5 GLASS DOME: bright rim, meridian ribs + latitude rings, a
+        // translucent teal gradient (pale top -> deep base), specular
+        // highlight arcs and a lit interior with tiny buildings + trees.
         f32 r = wT * 0.5f;
-        Color shell = scenery_remap_facade((Color){ 176, 205, 224, 255 });
-        DrawCircle((int)cx, (int)(yBase - r), (int)r, shell);
-        DrawCircle((int)cx, (int)(yBase - r), (int)(r * 0.97f),
-                   nf_lerp_color(shell, BLACK, 0.45f));
-        // interior: tiny lit buildings (deterministic from the seed)
+        f32 cy2 = yBase - r;
+        // glass body: two-tone — the upper hemisphere catches the sky
+        Color glassTop = (Color){ 172, 226, 236, 255 };
+        Color glassBot = (Color){ 54, 132, 158, 255 };
+        glassTop = scenery_remap_facade(glassTop);
+        glassBot = scenery_remap_facade(glassBot);
+        DrawCircle((int)cx, (int)cy2, (int)r, glassBot);
+        DrawCircle((int)cx, (int)cy2, (int)(r * 0.82f), glassTop);
+        DrawCircle((int)cx, (int)cy2, (int)(r * 0.60f), glassBot);
+        // interior: tiny lit buildings, trees and light dots (hash-stable)
         f32 lt = env->windows * dl;
-        if (zoom >= 0.4f) {
-            for (int k = 0; k < 9; k++) {
+        if (zoom >= 0.35f) {
+            for (int k = 0; k < 12; k++) {
                 u32 hsh = nf_hash_u32(b->seed + (u32)k * 2654435761u);
-                f32 bx = cx + (((hsh & 63) - 32) / 32.0f) * r * 0.72f;
-                f32 bh = (14.0f + (hsh >> 8 & 63) * 0.45f) * zoom;
-                f32 bw = (8.0f + (hsh >> 14 & 15) * 0.6f) * zoom;
+                f32 bx = cx + (((hsh & 63) - 32) / 32.0f) * r * 0.74f;
+                f32 bh = (14.0f + (hsh >> 8 & 63) * 0.5f) * zoom;
+                f32 bw = (7.0f + (hsh >> 14 & 15) * 0.55f) * zoom;
+                // buildings cluster toward the center (perspective)
+                f32 toward = 1.0f - fabsf(bx - cx) / (r * 0.9f);
+                bh *= 0.55f + 0.45f * toward;
                 DrawRectangle((int)bx, (int)(yBase - bh), (int)bw + 1,
                               (int)bh + 1,
                               nf_fade((Color){ 255, 236, 190, 255 },
-                                      (u8)(150 * lt)));
+                                      (u8)(165 * lt)));
+                // some rooftops carry trees (dark green blobs on stalks)
+                if (((hsh >> 4) & 7) < 4 && zoom >= 0.55f) {
+                    DrawCircle((int)(bx + bw * 0.5f), (int)(yBase - bh - 3 * zoom),
+                               nf_maxf(1.5f, 3.4f * zoom),
+                               nf_fade((Color){ 60, 190, 120, 255 },
+                                       (u8)(200 * (0.3f + 0.7f * lt))));
+                }
+            }
+            // scattered warm light dots between the buildings
+            for (int k = 0; k < 7; k++) {
+                u32 hsh = nf_hash_u32(b->seed + 777u + (u32)k * 917u);
+                DrawPixel((int)(cx + (((hsh & 63) - 32) / 32.0f) * r * 0.8f),
+                          (int)(yBase - 8.0f - ((hsh >> 6) & 63) * 0.30f * zoom),
+                          nf_fade((Color){ 255, 224, 160, 255 },
+                                  (u8)(210 * lt)));
             }
         }
-        // glass shine arc + meridian ribs
-        DrawCircleLines((int)cx, (int)(yBase - r), (int)(r * 0.99f),
-                        nf_fade((Color){ 225, 245, 255, 255 }, (u8)(170 * lt)));
-        if (zoom >= 0.5f)
-            for (int k = -1; k <= 1; k++)
-                DrawLine((int)(cx + k * r * 0.55f), (int)(yBase - r * 0.1f),
-                         (int)(cx + k * r * 0.30f), (int)(yBase - r * 1.9f),
-                         nf_fade((Color){ 220, 240, 252, 255 }, (u8)(110 * lt)));
-        // base ring
-        DrawRectangle((int)(cx - r), (int)yBase - (int)nf_maxf(2.0f, 6.0f * zoom),
-                      (int)wT + 1, (int)nf_maxf(2.0f, 6.0f * zoom),
-                      scenery_remap_facade((Color){ 120, 128, 140, 255 }));
+        // frame: meridian ribs + latitude rings (the visible structure)
+        Color rib = (Color){ 214, 238, 246, 255 };
+        rib = scenery_remap_facade(rib);
+        for (int k = -2; k <= 2; k++) {
+            f32 rx = cx + k * r * 0.42f;
+            DrawLineEx((Vector2){ rx, yBase - r * 0.06f },
+                       (Vector2){ cx + k * r * 0.26f, yBase - r * 1.86f },
+                       nf_maxf(1.0f, 2.6f * zoom),
+                       nf_fade(rib, (u8)(190 * (0.35f + 0.65f * lt))));
+        }
+        for (int k = 1; k <= 3; k++) {
+            f32 ringR = r * (1.0f - k * 0.22f);
+            DrawCircleLines((int)cx, (int)cy2, (int)(ringR * 0.99f),
+                             nf_fade(rib, (u8)(90 * (0.35f + 0.65f * lt))));
+        }
+        // bright rim line — the dome edge that reads at a glance
+        DrawCircleLines((int)cx, (int)cy2, (int)(r * 1.005f),
+                        nf_fade((Color){ 232, 250, 255, 255 },
+                                (u8)(235 * (0.30f + 0.70f * lt))));
+        // specular highlight: two arcs on the upper-left glass
+        DrawCircleLines((int)(cx - r * 0.26f), (int)(cy2 - r * 0.30f),
+                        (int)(r * 0.55f),
+                        nf_fade((Color){ 240, 252, 255, 255 },
+                                (u8)(150 * (0.30f + 0.70f * lt))));
+        DrawCircleLines((int)(cx - r * 0.20f), (int)(cy2 - r * 0.22f),
+                        (int)(r * 0.40f),
+                        nf_fade((Color){ 240, 252, 255, 255 },
+                                (u8)(90 * (0.30f + 0.70f * lt))));
+        // base ring podium
+        DrawRectangle((int)(cx - r * 1.06f), (int)yBase - (int)nf_maxf(2.0f, 7.0f * zoom),
+                      (int)(r * 2.12f) + 1, (int)nf_maxf(2.0f, 7.0f * zoom),
+                      scenery_remap_facade((Color){ 126, 134, 148, 255 }));
         break;
     }
     case BSHAPE_ICE_SPIRE: {
@@ -591,6 +657,12 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
                 DrawRectangle((int)vx(v, b->x - 4.0f), (int)vy(v, fy + fh - 16.0f),
                               (int)((b->w + 8.0f) * zoom), (int)(16.0f * zoom + 1.0f),
                               (Color){ 38, 34, 41, 255 });
+                // v5: concrete pour joints + rebar speckle
+                for (int jb = 1; jb < 4; jb++)
+                    DrawRectangle((int)vx(v, b->x + 3.0f),
+                                  (int)vy(v, fy + fh * jb / 4.0f),
+                                  (int)((b->w - 6.0f) * zoom), 1,
+                                  (Color){ 52, 48, 56, 255 });
             }
             draw_logo(b, w, env, dl, zoom, v);
             continue;
