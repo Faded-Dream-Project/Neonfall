@@ -60,20 +60,36 @@ static void draw_highway(const View *v, WorldRect vis, f32 y, f32 thick,
     f32 z = v->zoom;
     Color concrete = { 34, 36, 50, 255 };
 
-    // pillars down to the ground, every 240px (shared geometry)
+    // pillars down to the ground, every 240px (shared geometry).
+    // v7 PILLAR DECLUTTER (owner review): at overview framings the 240px
+    // grid becomes a full-height cage of thin lines across the whole frame.
+    // Below zoom 0.58 the pillars decimate to a wider screen spacing, the
+    // survivors draw THICKER (they read as heavy bents) and fade — and the
+    // existing deck-visibility rule keeps only pillars under a deck that is
+    // actually on screen.
+    f32 decimK = nf_clampf((0.58f - z) / 0.30f, 0.0f, 1.0f);   // 0 near, 1 far
+    f32 minGap = 240.0f + 150.0f * decimK;                     // screen px
+    f32 lastKeptX = -1000000.0f;
+    f32 fat = 1.0f + 0.9f * decimK;                            // survivor width
     i32 p0 = roads_pillar_first(x0);
     i32 p1 = (i32)ceilf(x1 / 240.0f) + 1;
     for (i32 p = p0; p <= p1; p++) {
         PillarGeom pg;
         roads_pillar_geom(p, y, thick, &pg);
         if (pg.x + pg.w < x0 || pg.x > x1) continue;
+        if (decimK > 0.0f) {
+            f32 spx = vx(v, pg.x);
+            if (spx - lastKeptX < minGap) continue;
+            lastKeptX = spx;
+        }
         // v5: no pillar through the sky — fade out when its deck is off-screen
-        f32 pa = roads_pillar_deck_alpha(y, vis.y);
+        f32 pa = roads_pillar_deck_alpha(y, vis.y) * (1.0f - 0.55f * decimK);
         if (pa < 0.03f) continue;
         u8 A = (u8)(255.0f * pa);
-        // column
-        DrawRectangle((int)vx(v, pg.x), (int)vy(v, pg.y),
-                      (int)(pg.w * z + 0.5f), (int)(pg.h * z + 0.5f),
+        // column (thicker at overview: fewer, heavier bents)
+        DrawRectangle((int)vx(v, pg.x - pg.w * (fat - 1.0f) * 0.5f),
+                      (int)vy(v, pg.y),
+                      (int)(pg.w * fat * z + 0.5f), (int)(pg.h * z + 0.5f),
                       nf_fade(concrete, A));
         // pour joints every ~150px: the column reads as segments
         for (f32 jy = pg.y + 150.0f; jy < pg.y + pg.h - 40.0f; jy += 150.0f)
