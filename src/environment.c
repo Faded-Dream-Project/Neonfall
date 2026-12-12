@@ -8,6 +8,7 @@
 // continuously. The CRT post pass and the neon-glow toggle live here too.
 // ---------------------------------------------------------------------------
 #include "environment.h"
+#include "scenery.h"
 
 #include "raylib.h"
 #include <stdio.h>
@@ -183,8 +184,9 @@ static void compute_target(const Env *e, EnvBlend *out) {
     tint = nf_lerp_color(tint, wx->tint, 0.75f);
     tint = nf_lerp_color(tint, se->tint, 0.65f);
     out->tint = tint;
+    const SceneryDef *scd = scenery_active();
     out->rain = wx->rain;
-    out->snow = nf_maxf(wx->snow, se->winter * 0.5f);
+    out->snow = nf_maxf(nf_maxf(wx->snow, se->winter * 0.5f), scd->baseSnow);
     out->fog = wx->fog;
     out->lightning = wx->lightning;
 }
@@ -309,7 +311,7 @@ static void update_particles(Env *e, int screenW, int screenH, f32 dt, f32 time)
         if (e->rainP[i].x < -10.0f) e->rainP[i].x = (f32)screenW + 10.0f;
     }
 
-    // snow
+    // snow (or foundry embers, which reuse this pool drifting upward)
     e->snowN = (int)(e->snow * NF_SNOW_PARTICLES_MAX);
     if (e->snowN > NF_SNOW_PARTICLES_MAX) e->snowN = NF_SNOW_PARTICLES_MAX;
     if (e->snowN > 0 && e->snowP[0].x == 0.0f && e->snowP[0].y == 0.0f) {
@@ -318,9 +320,15 @@ static void update_particles(Env *e, int screenW, int screenH, f32 dt, f32 time)
             e->snowP[i].y = (f32)(nf_hash_u32((u32)i * 1013904223u) % (u32)screenH);
         }
     }
+    bool embers = scenery_active()->embers;
     for (int i = 0; i < e->snowN; i++) {
+        if (embers) {
+            e->snowP[i].y -= (46.0f + (i % 5) * 14.0f) * dt;
+            e->snowP[i].x += sinf(time * 1.1f + (f32)i) * 30.0f * dt;
+        } else {
         e->snowP[i].y += (34.0f + (i % 5) * 12.0f) * dt;
         e->snowP[i].x += sinf(time * 0.7f + (f32)i) * 26.0f * dt;
+        }
         if (e->snowP[i].y > screenH + 10.0f) {
             e->snowP[i].y = -10.0f;
             e->snowP[i].x = (f32)(nf_hash_u32((u32)i * 2246822519u) % (u32)screenW);
@@ -420,10 +428,20 @@ void env_draw_overlays(const Env *e, int screenW, int screenH, f32 time) {
     }
 
     // snow: opaque 2x2 flakes so they read at any window size
+    // (in the TOXIC FOUNDRY the same pool renders as rising embers)
     if (e->snowN > 0) {
-        Color sc = { 238, 242, 252, 255 };
-        for (int i = 0; i < e->snowN; i++)
-            DrawRectangle((int)e->snowP[i].x, (int)e->snowP[i].y, 2, 2, sc);
+        if (scenery_active()->embers) {
+            for (int i = 0; i < e->snowN; i++) {
+                u32 hsh = nf_hash_u32((u32)i * 31u + (u32)(time * 9.0f));
+                u8 a = 120 + (u8)(hsh & 127);
+                DrawRectangle((int)e->snowP[i].x, (int)e->snowP[i].y, 2, 2,
+                              (Color){ 255, 150 + (hsh >> 8) % 60, 40, a });
+            }
+        } else {
+            Color sc = { 238, 242, 252, 255 };
+            for (int i = 0; i < e->snowN; i++)
+                DrawRectangle((int)e->snowP[i].x, (int)e->snowP[i].y, 2, 2, sc);
+        }
     }
 
     // lightning flash (double-strike envelope) on top of everything

@@ -8,6 +8,7 @@
 // ---------------------------------------------------------------------------
 #include "ground.h"
 #include "environment.h"
+#include "scenery.h"
 
 #include "raylib.h"
 
@@ -100,16 +101,35 @@ void ground_draw_back(const World *w, const CameraState *cam,
     f32 soilBottom = NF_WORLD_H;
     f32 soilH = soilBottom - NF_SOIL_Y;
 
-    // strata: four bands, darker toward the bottom
-    static const Color STRATA[4] = {
-        { 44, 36, 32, 255 },
-        { 34, 28, 26, 255 },
-        { 26, 22, 22, 255 },
-        { 19, 16, 17, 255 },
-    };
+    // strata: four bands, darker toward the bottom; SUNKEN HARBOR replaces
+    // them with deep water (the flooded city's sunken ground)
+    const SceneryDef *sc = scenery_active();
+    Color STRATA[4];
+    if (sc->water) {
+        STRATA[0] = (Color){ 16, 44, 64, 255 };
+        STRATA[1] = (Color){ 11, 32, 50, 255 };
+        STRATA[2] = (Color){ 7, 22, 38, 255 };
+        STRATA[3] = (Color){ 4, 13, 26, 255 };
+    } else {
+        STRATA[0] = (Color){ 44, 36, 32, 255 };
+        STRATA[1] = (Color){ 34, 28, 26, 255 };
+        STRATA[2] = (Color){ 26, 22, 22, 255 };
+        STRATA[3] = (Color){ 19, 16, 17, 255 };
+    }
+    for (int i = 0; i < 4; i++)
+        STRATA[i] = scenery_remap_ground(STRATA[i]);
     f32 bandH = soilH / 4.0f;
     for (int i = 0; i < 4; i++)
         draw_stratum(&v, NF_SOIL_Y + i * bandH, bandH, STRATA[i], x0, x1);
+    if (sc->water) {
+        // faint light caustics in the deep water + submerged silhouettes
+        for (int cb = 0; cb < 6; cb++) {
+            f32 cy2 = NF_SOIL_Y + 30.0f + cb * 40.0f;
+            DrawRectangle((int)vx(&v, x0), (int)vy(&v, cy2),
+                          (int)((x1 - x0) * z), 1,
+                          (Color){ 60, 130, 150, 26 });
+        }
+    }
 
     // faint horizontal seams between strata
     for (int i = 1; i < 4; i++)

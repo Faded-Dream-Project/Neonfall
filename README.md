@@ -37,6 +37,8 @@ library automatically (first build only). A compile-time guard in
 ./neonfall --random         # pick a fresh random seed for this launch
 ./neonfall --selftest F D   # dev: run F frames, screenshot every 100 into D
 ./neonfall --selftest-world N  # dev: verify N seeds (building/road guarantees), then exit
+./neonfall --scenery N      # start in scenery N (0-4)
+./neonfall --cam X Y Z      # pin the camera (deterministic screenshots)
 ./neonfall --selftest-layout  # dev: verify the ad layout + verticals (see Testing), then exit
 ./neonfall --help
 ```
@@ -50,8 +52,8 @@ library automatically (first build only). A compile-time guard in
 | right / middle mouse drag | pan |
 | mouse wheel | zoom 0.35x–2.5x (smoothed, aimed at the cursor) |
 | minimap strip (bottom) | click / drag to jump the camera |
-| **1 / 2 / 3 / 4** | time of day: dawn / midday / dusk / night (blends over ~1.6 s) |
-| **5** | time-of-day auto cycle (full day ≈ 300 s) |
+| **1 / 2 / 3 / 4 / 5** | scenery: NEON MEGACITY / ORBITAL SKY CITY / TOXIC FOUNDRY / CRYO ARCOLOGY / SUNKEN HARBOR |
+| **T / Y / U / I / O** | time of day: dawn / midday / dusk / night / auto cycle (blends over ~1.6 s) |
 | **6 / 7 / 8 / 9 / 0** | weather: clear / rain / heavy rain / acid rain / fog |
 | **- / =** | weather: smog / storm |
 | **Z / X / C** | season: summer / autumn / winter |
@@ -133,6 +135,29 @@ All of these are also clickable buttons on the right-side toggle panel.
   whole side panel — verified with real mouse-event injection
   (`tests/scripts/itest_p1.py`).
 
+## The five sceneries (v3)
+
+`src/scenery.c` defines five complete worlds over the same seed-deterministic
+city layout — switchable live from the HUD panel, the pause menu or keys 1-5
+(time of day moved to T/Y/U/I/O; weather and seasons keep working in every
+scenery; the sky cache rebuilds on the switch):
+
+1. **NEON MEGACITY** — dense towers, magenta/cyan nebula, moon, orbital ring
+   arcs, space elevator, searchlights, aurora, sky-lane traffic.
+2. **ORBITAL SKY CITY** — giant ringed planet over a clean white/teal city,
+   skybridges on the horizon, glass band facades, bright hover traffic.
+3. **TOXIC FOUNDRY** — huge dim orange sun, rusty industrial facades with
+   service pipes and flare stacks, embers drifting up, acid-warm palette.
+4. **CRYO ARCOLOGY** — pale icy city, arcology domes on the horizon,
+   ice-spires, icicle setbacks, a frozen street with cracks, vivid aurora and
+   ambient snowfall.
+5. **SUNKEN HARBOR** — stormy purple sky, lighthouse-style beams, the street
+   flooded with animated water and neon reflections, two ferries crossing,
+   waterline-stained towers over deep water with submerged lights.
+
+Owner-review screenshots at 1920x1080, zoom 1.0, three camera positions per
+scenery: `docs/screenshots/<scenery>_<n>.png`.
+
 ## Configuration
 
 Every tuning knob lives in `src/config.h`: world size, vertical layout,
@@ -189,6 +214,7 @@ screenshot tour with the pixel analyzers. The individual pieces:
 | `python3 tests/scripts/itest_p1.py` | every HUD and pause-menu button via REAL injected mouse events (xdotool), 23 checks |
 | `python3 tests/scripts/itest_p2.py` | readable-ad count at four real minimap-clicked camera positions at 1080p zoom 1.0 (bar: >= 6) |
 | `bash tests/scripts/itest_hud.sh` + `analyze_hud.py` | ESC pause overlay, H hide, B blackout via injected keys |
+| `python3 tests/scripts/itest_p3.py` | every SCENERY button via REAL mouse events + key 4, scenery switching verified from the app's own SHOT log, all pairs measurably different |
 
 The ad-rendering rules behind `--selftest-layout` (backing panels with neon
 borders, vertically separated sign bands, a per-facade slot allocator, pixel

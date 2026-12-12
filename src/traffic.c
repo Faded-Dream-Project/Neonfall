@@ -7,6 +7,7 @@
 // hard clamp when bumper-to-bumper). No allocations per frame.
 // ---------------------------------------------------------------------------
 #include "traffic.h"
+#include "scenery.h"
 #include "environment.h"
 #include "stats.h"
 
@@ -159,10 +160,11 @@ void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
         nf_stats_add(NF_ST_CARS, 1);
         int dir = lane_dir(l, c->lane);
 
+        Color bodyCol = scenery_remap_car(c->body);
         // LOD: zoomed out the cars are a body and one light bar (2 draws
         // instead of ~8; 300+ vehicles are visible at the lowest zoom)
         if (z < 0.55f) {
-            DrawRectangle((int)sx, (int)sy, (int)sw + 1, (int)sh + 1, c->body);
+            DrawRectangle((int)sx, (int)sy, (int)sw + 1, (int)sh + 1, bodyCol);
             Color lc = nf_fade(dir > 0 ? (Color){ 255, 200, 120, 255 }
                                        : (Color){ 255, 40, 40, 255 },
                                (u8)(235 * night));
@@ -180,7 +182,7 @@ void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
                           (Color){ 0, 0, 0, 80 });
         }
         // body + cabin
-        DrawRectangle((int)sx, (int)sy, (int)sw + 1, (int)sh + 1, c->body);
+        DrawRectangle((int)sx, (int)sy, (int)sw + 1, (int)sh + 1, bodyCol);
         DrawRectangle((int)(sx + sw * 0.28f), (int)(sy - 2.0f * z),
                       (int)(sw * 0.4f), (int)(sh * 0.45f) + 1,
                       (Color){ 20, 26, 38, 255 });

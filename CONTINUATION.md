@@ -45,6 +45,34 @@ recalibrated for the new sky (blackout/CRT checks now measure the CITY
 band because the sky legitimately keeps glowing; rain-haze check uses the
 grey-tint metric, 10x observed; CRT scanlines 13%).
 
+## v3 Phase C (five sceneries) — done, one soak caveat
+
+`src/scenery.c/h`: data-driven SceneryDef (palette lerps for facades/ground/
+roads/cars/ad panels, style flags, SkyParams per scenery) + a module
+singleton read by all renderers. Switching is instant and draw-time only
+(the city layout stays deterministic from the seed; tod/weather/season keep
+working everywhere). Keys 1-5 switch sceneries (tod moved to T/Y/U/I/O —
+README/help updated), HUD toggle-panel SCENERY section + pause-menu row
+(NF_HUD_MAX_BUTTONS 32). CLI: --scenery N, --cam X Y Z (deterministic
+screenshots). SUNKEN HARBOR floods the street band (animated water + lamp
+neon reflections + 2 ferries; soil becomes deep water with caustics and
+submerged lights); CRYO freezes it (pale ice + cracks) with ambient snow;
+FOUNDRY adds facade pipes + flare-stack flicker + rising embers (the snow
+pool re-skinned); ORBITAL gets glass-band facades; harbor towers get
+waterline stains; cryo towers get ice-spire caps + icicles.
+Verified: itest_p3 8/8 (all 5 buttons via real mouse events + key 4 + all
+pairs differ by >= 26 mean full-frame px), 302-frame smoke per scenery
+(no crashes), budget proxies at 720p default framing per scenery (DC
+112-114, PRM 12.5-12.9k), 15 review screenshots in docs/screenshots/.
+**NOT done: the full 10,800-frame soak PER SCENERY** (the sandbox has 2
+cores; 5x10,800 headless frames do not fit a session — the megacity soak
+(3,200 frames incl. budget framing) passed in Phase B; run
+`for i in 0 1 2 3 4; do xvfb-run -a ./neonfall --scenery $i --selftest
+10800 soak$i; done` on real hardware or a longer session). The zoom-0.35
+budget run was done for megacity (DC 186-196); per-scenery smoke numbers
+suggest the others hold, but the exact heaviest-framing numbers per
+scenery are not yet measured.
+
 ## v3 Phase A (fix what the owner saw) — done
 
 Ad layer reworked end-to-end on strict GEOMETRIC rules (pixel statistics are

@@ -9,6 +9,7 @@
 // ---------------------------------------------------------------------------
 #include "buildings.h"
 #include "environment.h"
+#include "scenery.h"
 #include "stats.h"
 #include "raylib.h"
 #include <stdio.h>
@@ -69,7 +70,8 @@ static void draw_windows(const Building *b, const Tier *t, const District *d,
     if (cols < 1 || rows < 1) return;
     f32 padX = (t->w - cols * cell) * 0.5f;
     f32 padY = (t->h - rows * cell) * 0.5f;
-    Color tint = d->windowTint;
+    const SceneryDef *scw = scenery_active();
+    Color tint = scw->windowTint.a != 0 ? scw->windowTint : d->windowTint;
     u8 alpha = (u8)(225.0f * env->windows * dl);
     u32 seedX = (u32)(t->x * 0.13f);
     for (int r = 0; r < rows; r++) {
@@ -224,6 +226,7 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
                     screenH * 0.5f - cam->y * cam->zoom }, cam->zoom };
     const View *v = &view;
     f32 zoom = cam->zoom;
+    const SceneryDef *sc = scenery_active();
     for (int i = lo; i < w->buildingCount; i++) {
         const Building *b = &w->buildings[i];
         if (b->x > x1) break;
@@ -238,6 +241,8 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
         f32 bHaze = 0.05f + bhash01(b->seed, 999u) * 0.12f + env->fog * 0.30f;
         Color fac0 = nf_lerp_color(d->facade[0], env->sky[2], bHaze);
         Color fac2 = nf_lerp_color(d->facade[2], env->sky[2], bHaze * 1.2f);
+        fac0 = scenery_remap_facade(fac0);
+        fac2 = scenery_remap_facade(fac2);
         // facade: each tier a vertical gradient of the district tones
         for (int t = 0; t < nTiers; t++) {
             DrawRectangleGradientV((int)vx(v, tiers[t].x), (int)vy(v, tiers[t].y),
@@ -275,9 +280,55 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
         {
             f32 sfY = NF_Y_BUILD_BASE - 205.0f;
             f32 sdl = env->districtLight[b->district];
+            Color sTint = sc->windowTint.a != 0 ? sc->windowTint : d->windowTint;
             DrawRectangle((int)vx(v, b->x + 5.0f), (int)vy(v, sfY),
                           (int)((b->w - 10.0f) * zoom), (int)(62.0f * zoom + 0.5f),
-                          nf_fade(d->windowTint, (u8)(34.0f * env->windows * sdl)));
+                          nf_fade(sTint, (u8)(34.0f * env->windows * sdl)));
+        }
+        // scenery-specific facade flavor
+        if (zoom >= 0.5f) {
+            if (sc->buildingStyle == SC_BUILDING_RUSTY) {
+                // foundry: vertical service pipes on the facade
+                Color pipe = (Color){ 70, 46, 30, 255 };
+                for (int pf = 0; pf < 2; pf++) {
+                    f32 px = b->x + b->w * (pf ? 0.78f : 0.22f);
+                    DrawRectangle((int)vx(v, px), (int)vy(v, tiers[0].y + 8.0f),
+                                  (int)(5.0f * zoom + 0.5f),
+                                  (int)(tiers[0].h * zoom * 0.9f), pipe);
+                    DrawRectangle((int)vx(v, px - 2.0f), (int)vy(v, tiers[0].y + 30.0f),
+                                  (int)(9.0f * zoom + 0.5f), (int)(6.0f * zoom + 0.5f),
+                                  pipe);
+                }
+            } else if (sc->buildingStyle == SC_BUILDING_GLASS) {
+                // orbital: horizontal glass band seams (clean, light)
+                for (int gb = 0; gb < 3; gb++) {
+                    f32 gy = tiers[0].y + tiers[0].h * (0.22f + 0.26f * gb);
+                    DrawRectangle((int)vx(v, tiers[0].x + 2.0f), (int)vy(v, gy),
+                                  (int)((tiers[0].w - 4.0f) * zoom),
+                                  (int)(2.5f * zoom + 0.5f),
+                                  (Color){ 235, 244, 250, 110 });
+                }
+            } else if (sc->buildingStyle == SC_BUILDING_ICE) {
+                // cryo: icicle fringe under the first setback
+                if (nTiers > 1) {
+                    for (f32 ixp = tiers[0].x; ixp < tiers[0].x + tiers[0].w - 4.0f;
+                         ixp += 26.0f) {
+                        f32 ih = 6.0f + 8.0f * bhash01(b->seed, (u32)ixp);
+                        DrawTriangle((Vector2){ vx(v, ixp), vy(v, tiers[0].y + tiers[0].h) },
+                                     (Vector2){ vx(v, ixp + 10.0f), vy(v, tiers[0].y + tiers[0].h) },
+                                     (Vector2){ vx(v, ixp + 5.0f),
+                                                vy(v, tiers[0].y + tiers[0].h + ih * zoom) },
+                                     (Color){ 225, 240, 252, 150 });
+                    }
+                }
+            } else if (sc->buildingStyle == SC_BUILDING_WATERLINE) {
+                // harbor: dark waterline stain at the building base
+                DrawRectangle((int)vx(v, b->x + 1.0f),
+                              (int)vy(v, NF_Y_BUILD_BASE - 70.0f),
+                              (int)((b->w - 2.0f) * zoom),
+                              (int)(70.0f * zoom + 1.0f),
+                              (Color){ 10, 22, 34, 120 });
+            }
         }
         // foundation: plinth from the base line into the soil. The street
         // structure draws over the upper part, so only the section below the
@@ -308,7 +359,31 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
                           (Color){ 235, 242, 252, 205 });
         }
         if (b->hasNeon) draw_neon(b, tiers, nTiers, d, env, dl, zoom, v);
+        if (sc->buildingStyle == SC_BUILDING_ICE) {
+            // ice-spire caps on every tower + permanent snow line
+            Tier *top = &tiers[nTiers - 1];
+            DrawRectangle((int)vx(v, top->x), (int)vy(v, top->y),
+                          (int)(top->w * zoom), (int)(4.5f * zoom + 0.5f),
+                          (Color){ 240, 247, 255, 225 });
+            f32 sxp = top->x + top->w * 0.5f;
+            DrawLineEx((Vector2){ vx(v, sxp), vy(v, top->y) },
+                       (Vector2){ vx(v, sxp), vy(v, top->y - 70.0f) }, 2.5f * zoom,
+                       (Color){ 190, 215, 240, 255 });
+        }
         draw_roof(b, &tiers[nTiers - 1], d, time, env, dl, zoom, v);
+        if (sc->buildingStyle == SC_BUILDING_RUSTY &&
+            (b->seed & 7) == 0 && env->districtLight[b->district] > 0.5f) {
+            // flare stack: a flickering flame on some foundry roofs
+            Tier *top = &tiers[nTiers - 1];
+            f32 fx = vx(v, top->x + top->w * 0.5f);
+            f32 fy = vy(v, top->y - 26.0f);
+            f32 fl = 0.6f + 0.4f * sinf(time * 9.0f + (b->seed % 31));
+            DrawRectangle((int)fx, (int)fy, 2, 2, (Color){ 255, 240, 160, 240 });
+            DrawCircle((int)fx, (int)(fy - 3.0f), 3.5f * zoom * fl,
+                       (Color){ 255, 150, 40, 170 });
+            DrawCircle((int)fx, (int)(fy - 6.0f), 5.5f * zoom * fl,
+                       (Color){ 255, 90, 20, 70 });
+        }
         draw_logo(b, w, env, dl, zoom, v);
     }
 }

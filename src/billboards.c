@@ -19,6 +19,7 @@
 // ---------------------------------------------------------------------------
 #include "billboards.h"
 #include "environment.h"
+#include "scenery.h"
 #include "font.h"
 #include "stats.h"
 
@@ -741,8 +742,9 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
                                      : world_district_at(w, bb->x);
         f32 dl = env->districtLight[di];
         f32 light = (0.55f + 0.45f * env->windows) * dl * fade;
-        Color frame = nf_fade(corp->primary, (u8)(220 * light));
-        Color panel = nf_fade((Color){ 8, 9, 16, 255 }, (u8)(245 * fade));
+        Color frame = nf_fade(scenery_remap_ad(corp->primary), (u8)(220 * light));
+        Color panel = nf_fade(scenery_remap_ad((Color){ 8, 9, 16, 255 }),
+                              (u8)(245 * fade));
         Color txt = nf_fade(corp->logo, (u8)(235 * light));
         BbTextLayout t;
         bb_text_layout(bb, sw, sh, &t);

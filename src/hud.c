@@ -16,6 +16,7 @@
 #include "hud.h"
 
 #include "app.h"
+#include "scenery.h"
 #include "font.h"
 #include "stats.h"
 #include "raylib.h"
@@ -79,6 +80,10 @@ static void apply_action(Hud *h, App *app, int act) {
     case HUD_ACT_CRT:       e->crtOn = !e->crtOn; break;
     case HUD_ACT_FPS:       app->showFps = !app->showFps; break;
     case HUD_ACT_BLACKOUT:  env_trigger_blackout(e, &app->world, &app->cam); break;
+    case HUD_ACT_SCENERY0: case HUD_ACT_SCENERY1: case HUD_ACT_SCENERY2:
+    case HUD_ACT_SCENERY3: case HUD_ACT_SCENERY4:
+        scenery_set(act - HUD_ACT_SCENERY0);
+        break;
     case HUD_ACT_PAUSE_RESUME: h->paused = false; break;
     case HUD_ACT_QUIT:       app->quit = true; break;
     default: break;
@@ -187,12 +192,12 @@ static Rectangle hud_rect_toggle(const App *app) {
     float ui = hud_ui(app);
     f32 pw = 252.0f * ui;
     return (Rectangle){ (f32)app->screenW - pw - 8.0f * ui, 104.0f * ui,
-                         pw, 344.0f * ui };
+                         pw, 416.0f * ui };
 }
 
 static Rectangle hud_rect_pause(const App *app) {
     float ui = hud_ui(app);
-    f32 pw = 400.0f * ui, ph = 470.0f * ui;
+    f32 pw = 400.0f * ui, ph = 560.0f * ui;
     return (Rectangle){ app->screenW * 0.5f - pw * 0.5f,
                          app->screenH * 0.5f - ph * 0.5f, pw, ph };
 }
@@ -358,6 +363,22 @@ void hud_draw(Hud *h, App *app) {
 
         // the toggles, all clickable from the pause menu
         f32 ty = qb.y + 60.0f * ui;
+        nf_text("SCENERY", pr.x + 18.0f * ui, ty, 11.0f * ui, HUD_DIM);
+        {
+            const char *ls[NF_SCENERY_COUNT] = {
+                "MEGACITY", "ORBITAL", "FOUNDRY", "CRYO", "HARBOR"
+            };
+            int as[NF_SCENERY_COUNT] = {
+                HUD_ACT_SCENERY0, HUD_ACT_SCENERY1, HUD_ACT_SCENERY2,
+                HUD_ACT_SCENERY3, HUD_ACT_SCENERY4,
+            };
+            bool ac[NF_SCENERY_COUNT];
+            for (int k = 0; k < NF_SCENERY_COUNT; k++)
+                ac[k] = scenery_current() == k;
+            ty = draw_button_row(h, pr.x + 18.0f * ui, ty + 16.0f * ui,
+                                 pr.width - 36.0f * ui, ls, as, ac,
+                                 NF_SCENERY_COUNT, ui);
+        }
         nf_text("TIME", pr.x + 18.0f * ui, ty, 11.0f * ui, HUD_DIM);
         {
             const char *ls[5] = { "DAWN", "MIDDAY", "DUSK", "NIGHT", "AUTO" };
@@ -497,6 +518,21 @@ void hud_draw(Hud *h, App *app) {
         f32 ix = px + 8.0f * ui, iw = pw - 16.0f * ui;
         f32 y = py + 10.0f * ui;
 
+        section_header(h, ix, y, "SCENERY", ui);
+        {
+            const char *ls[NF_SCENERY_COUNT] = {
+                "MEGACITY", "ORBITAL", "FOUNDRY", "CRYO", "HARBOR"
+            };
+            int as[NF_SCENERY_COUNT] = {
+                HUD_ACT_SCENERY0, HUD_ACT_SCENERY1, HUD_ACT_SCENERY2,
+                HUD_ACT_SCENERY3, HUD_ACT_SCENERY4,
+            };
+            bool ac[NF_SCENERY_COUNT];
+            for (int k = 0; k < NF_SCENERY_COUNT; k++)
+                ac[k] = scenery_current() == k;
+            y = draw_button_row(h, ix, y + 24.0f * ui, iw, ls, as, ac,
+                                NF_SCENERY_COUNT, ui);
+        }
         section_header(h, ix, y, "TIME", ui);
         {
             const char *ls[5] = { "DAWN", "MIDDAY", "DUSK", "NIGHT", "AUTO" };

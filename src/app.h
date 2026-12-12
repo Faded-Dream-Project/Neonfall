@@ -50,6 +50,8 @@ typedef struct App {
     bool debugButtons;       // --debug-buttons: dump HUD button rects (test rig)
     bool noTour;             // --no-tour: plain selftest (no scripted env tour)
     bool budgetTest;         // --selftest-budget: zoom 0.35 + heavy weather run
+    int  sceneryStart;       // --scenery N: initial scenery index
+    f32  camX, camY, camZ;   // --cam X Y Z: pinned camera for screenshots
     int winW, winH;          // --window W H override (0 = default)
 } App;
 

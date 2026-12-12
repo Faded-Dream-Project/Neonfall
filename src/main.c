@@ -7,6 +7,7 @@
 #include "hud.h"
 #include "font.h"
 #include "sky.h"
+#include "scenery.h"
 #include "font.h"
 #include "roads.h"
 #include "stats.h"
@@ -33,7 +34,14 @@ static void print_help(void) {
     printf("                     HUD visibility, 6+ readable ads at zoom 1) and the\n");
     printf("                     verticals (pillars/lamps/props); then exit\n");
     printf("  --help             this text\n\n");
+    printf("  --scenery N        start in scenery N (0 NEON MEGACITY, 1 ORBITAL SKY\n");
+    printf("                     CITY, 2 TOXIC FOUNDRY, 3 CRYO ARCOLOGY, 4 SUNKEN\n");
+    printf("                     HARBOR)\n");
+    printf("  --cam X Y Z        pin the camera (for deterministic screenshots)\n");
+    printf("\n");
     printf("controls: edge-scroll / WASD / drag(right|middle) pan, wheel zoom, H HUD,\n");
+    printf("          1-5 sceneries, T/Y/U/I/O time of day, 6-0 - = weather,\n");
+    printf("          Z/X/C seasons, G glow, V CRT, B blackout, F FPS overlay,\n");
     printf("          F11 fullscreen, ESC pause menu (freezes the city)\n");
 }
 
@@ -308,6 +316,12 @@ static void parse_args(App *app, int argc, char **argv, bool *randomSeed,
             *layoutOnly = true;
         } else if (strcmp(argv[i], "--selftest-budget") == 0) {
             app->budgetTest = true;
+        } else if (strcmp(argv[i], "--scenery") == 0 && i + 1 < argc) {
+            app->sceneryStart = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--cam") == 0 && i + 3 < argc) {
+            app->camX = strtof(argv[++i], NULL);
+            app->camY = strtof(argv[++i], NULL);
+            app->camZ = strtof(argv[++i], NULL);
         } else if (strcmp(argv[i], "--debug-buttons") == 0) {
             app->debugButtons = true;
         } else if (strcmp(argv[i], "--no-tour") == 0) {
@@ -363,10 +377,12 @@ int main(int argc, char **argv) {
     env_init(&app.env);
     world_generate(&app.world, app.seed);   // world first — billboards attach
     app.bills = billboards_create(&app.world, app.seed);   // to its buildings
-    {
-        SkyParams sp;
-        sky_params_default(&sp, app.seed);
-        sky_set_params(&sp);
+    scenery_init(app.seed);                // skies + palettes per scenery
+    if (app.sceneryStart > 0) scenery_set(app.sceneryStart);
+    if (app.camZ > 0.0f) {                 // --cam: deterministic framing
+        app.cam.x = app.camX;
+        app.cam.y = app.camY;
+        app.cam.zoom = app.cam.targetZoom = nf_clampf(app.camZ, NF_ZOOM_MIN, NF_ZOOM_MAX);
     }
     printf("GEN buildings=%d ads=%d\n", app.world.buildingCount, app.bills->count);
     app.screenW = GetScreenWidth();
@@ -410,12 +426,17 @@ int main(int argc, char **argv) {
         if (IsKeyPressed(KEY_F)) app.showFps = !app.showFps;
         if (IsKeyPressed(KEY_F11)) ToggleFullscreen();
 
-        // --- environment toggles -------------------------------------------------
-        if (IsKeyPressed(KEY_ONE))   env_set_tod(&app.env, TOD_DAWN);
-        if (IsKeyPressed(KEY_TWO))   env_set_tod(&app.env, TOD_MIDDAY);
-        if (IsKeyPressed(KEY_THREE)) env_set_tod(&app.env, TOD_DUSK);
-        if (IsKeyPressed(KEY_FOUR))  env_set_tod(&app.env, TOD_NIGHT);
-        if (IsKeyPressed(KEY_FIVE))  env_set_tod(&app.env, TOD_AUTO);
+        // --- sceneries on 1-5; time of day moved to T/Y/U/I/O --------------------
+        if (IsKeyPressed(KEY_ONE))   scenery_set(0);
+        if (IsKeyPressed(KEY_TWO))   scenery_set(1);
+        if (IsKeyPressed(KEY_THREE)) scenery_set(2);
+        if (IsKeyPressed(KEY_FOUR))  scenery_set(3);
+        if (IsKeyPressed(KEY_FIVE))  scenery_set(4);
+        if (IsKeyPressed(KEY_T))     env_set_tod(&app.env, TOD_DAWN);
+        if (IsKeyPressed(KEY_Y))     env_set_tod(&app.env, TOD_MIDDAY);
+        if (IsKeyPressed(KEY_U))     env_set_tod(&app.env, TOD_DUSK);
+        if (IsKeyPressed(KEY_I))     env_set_tod(&app.env, TOD_NIGHT);
+        if (IsKeyPressed(KEY_O))     env_set_tod(&app.env, TOD_AUTO);
         if (IsKeyPressed(KEY_SIX))   env_set_weather(&app.env, WX_CLEAR);
         if (IsKeyPressed(KEY_SEVEN)) env_set_weather(&app.env, WX_RAIN);
         if (IsKeyPressed(KEY_EIGHT)) env_set_weather(&app.env, WX_HEAVYRAIN);
@@ -514,8 +535,9 @@ int main(int argc, char **argv) {
             snprintf(name, sizeof(name), "%.250s/shot_%05ld.png",
                      app.selftestDir, frame);
             TakeScreenshot(name);
-            printf("SHOT %s cam=(%.0f,%.0f) zoom=%.2f tod=%s wx=%s se=%s pause=%d sky=(%d,%d,%d)(%d,%d,%d) blend=%.2f elms B%d/BB%d/C%d/P%d/S%d/A%d D%d/API%d/PRM%d/SKY%d\n", name,
+            printf("SHOT %s cam=(%.0f,%.0f) zoom=%.2f scr=%s tod=%s wx=%s se=%s pause=%d sky=(%d,%d,%d)(%d,%d,%d) blend=%.2f elms B%d/BB%d/C%d/P%d/S%d/A%d D%d/API%d/PRM%d/SKY%d\n", name,
                    app.cam.x, app.cam.y, app.cam.zoom,
+                   scenery_active()->id,
                    env_tod_name(&app.env), env_weather_name(&app.env),
                    env_season_name(&app.env), (int)app.hud.paused,
                    app.env.sky[0].r, app.env.sky[0].g, app.env.sky[0].b,

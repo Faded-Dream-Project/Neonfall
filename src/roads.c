@@ -7,6 +7,7 @@
 // ---------------------------------------------------------------------------
 #include "roads.h"
 #include "environment.h"
+#include "scenery.h"
 
 #include "raylib.h"
 
@@ -144,16 +145,18 @@ void roads_draw(const World *w, const CameraState *cam, int screenW, int screenH
     // --- street level: sidewalk / curb / asphalt cross-section -------------
     // Roads are drawn AFTER the buildings, so the street reads as being in
     // front of every facade (and their foundations stay visible only below,
-    // in the soil).
+    // in the soil). Scenery palettes remap the surfaces; the SUNKEN HARBOR
+    // floods the asphalt band with animated water, CRYO freezes it over.
+    const SceneryDef *sc = scenery_active();
     // sidewalk plates (people walk on top of these; NF_Y_STREET is the
     // surface line their feet rest on)
     DrawRectangle((int)vx(v, x0), (int)vy(v, NF_Y_STREET),
                   (int)((x1 - x0) * z), (int)(NF_SIDEWALK_H * z + 1.0f),
-                  (Color){ 58, 62, 74, 255 });
+                  scenery_remap_road((Color){ 58, 62, 74, 255 }));
     // visible top edge of the sidewalk
     DrawRectangle((int)vx(v, x0), (int)vy(v, NF_Y_STREET),
                   (int)((x1 - x0) * z), (int)(2.0f * z + 1.0f),
-                  (Color){ 96, 102, 118, 255 });
+                  scenery_remap_road((Color){ 96, 102, 118, 255 }));
     // plate joints every 140px
     i32 swj0 = (i32)floorf(x0 / 140.0f) - 1, swj1 = (i32)ceilf(x1 / 140.0f) + 1;
     for (i32 j = swj0; j <= swj1; j++) {
@@ -164,27 +167,101 @@ void roads_draw(const World *w, const CameraState *cam, int screenW, int screenH
     // curb
     DrawRectangle((int)vx(v, x0), (int)vy(v, NF_Y_STREET + NF_SIDEWALK_H),
                   (int)((x1 - x0) * z), (int)(NF_CURB_H * z + 1.0f),
-                  (Color){ 74, 79, 93, 255 });
+                  scenery_remap_road((Color){ 74, 79, 93, 255 }));
     DrawRectangle((int)vx(v, x0), (int)vy(v, NF_Y_STREET + NF_SIDEWALK_H),
                   (int)((x1 - x0) * z), (int)(1.5f * z + 0.5f),
-                  (Color){ 104, 110, 126, 255 });
-    // asphalt
+                  scenery_remap_road((Color){ 104, 110, 126, 255 }));
+    // asphalt / water / ice
+    if (sc->water) {
+        // SUNKEN HARBOR: the street band is open water — teal base, moving
+        // surface bands and neon reflections from the lamps above
+        Color wDeep = (Color){ 12, 34, 52, 255 };
+        Color wTop = (Color){ 26, 78, 104, 255 };
+        DrawRectangleGradientV((int)vx(v, x0), (int)vy(v, NF_ASPHALT_Y),
+                               (int)((x1 - x0) * z), (int)(NF_ASPHALT_H * z + 1.0f),
+                               wTop, wDeep);
+        for (int wb = 0; wb < 4; wb++) {
+            f32 wy = NF_ASPHALT_Y + 8.0f + wb * 26.0f +
+                     sinf(time * 1.3f + wb * 1.7f) * 2.5f;
+            DrawRectangle((int)vx(v, x0), (int)vy(v, wy),
+                          (int)((x1 - x0) * z), (int)(1.6f * z + 1.0f),
+                          (Color){ 90, 170, 190, 60 });
+        }
+        // neon reflections under the street lamps
+        i32 lr0 = (i32)floorf(x0 / 300.0f) - 1, lr1 = (i32)ceilf(x1 / 300.0f) + 1;
+        for (i32 l = lr0; l <= lr1; l++) {
+            f32 lx2 = roads_lamp_x(l);
+            if (lx2 < x0 || lx2 > x1) continue;
+            f32 dl2 = env->districtLight[world_district_at(w, lx2)];
+            for (int rr = 0; rr < 5; rr++)
+                DrawRectangle((int)vx(v, lx2 - 3.0f + rr * 1.5f),
+                              (int)vy(v, NF_ASPHALT_Y + 4.0f + rr * 10.0f),
+                              (int)(7.0f * z), (int)(9.0f * z + 1.0f),
+                              nf_fade((Color){ 120, 230, 210, 255 },
+                                      (u8)(60 * dl2 * (1.0f - rr * 0.16f))));
+        }
+        // two ferries crossing the flooded street
+        for (int fb = 0; fb < 2; fb++) {
+            f32 fw = 150.0f, fh = 26.0f;
+            f32 fdir = fb ? 1.0f : -1.0f;
+            f32 fxw = fmodf(time * 26.0f * fdir + fb * 3000.0f + 900.0f,
+                            NF_WORLD_W);
+            if (fxw < 0) fxw += NF_WORLD_W;
+            if (fxw < x0 - fw || fxw > x1 + fw) continue;
+            f32 fyw = NF_ASPHALT_Y + 24.0f;
+            Color hull2 = (Color){ 34, 44, 58, 255 };
+            DrawRectangle((int)vx(v, fxw), (int)vy(v, fyw),
+                          (int)(fw * z) + 1, (int)(fh * z) + 1, hull2);
+            DrawRectangle((int)vx(v, fxw + fw * 0.3f), (int)vy(v, fyw - 10.0f),
+                          (int)(fw * 0.35f * z) + 1, (int)(10.0f * z) + 1,
+                          (Color){ 52, 66, 84, 255 });
+            DrawRectangle((int)vx(v, fxw + 6.0f), (int)vy(v, fyw - 4.0f),
+                          (int)(7.0f * z) + 1, (int)(4.0f * z) + 1,
+                          (Color){ 255, 236, 170, 235 });
+            DrawRectangle((int)vx(v, fxw + fw - 12.0f), (int)vy(v, fyw - 4.0f),
+                          (int)(7.0f * z) + 1, (int)(4.0f * z) + 1,
+                          (Color){ 255, 236, 170, 235 });
+            // wake
+            DrawLine((int)vx(v, fxw - 8.0f), (int)vy(v, fyw + fh),
+                     (int)vx(v, fxw - fdir * 60.0f), (int)vy(v, fyw + fh + 3.0f),
+                     (Color){ 160, 220, 230, 90 });
+        }
+    } else if (sc->ice) {
+        // CRYO: the street is a frozen lake — pale ice with cracks
+        Color iceTop = (Color){ 205, 224, 240, 255 };
+        Color iceBot = (Color){ 150, 175, 200, 255 };
+        DrawRectangleGradientV((int)vx(v, x0), (int)vy(v, NF_ASPHALT_Y),
+                               (int)((x1 - x0) * z), (int)(NF_ASPHALT_H * z + 1.0f),
+                               iceTop, iceBot);
+        i32 c0 = (i32)floorf(x0 / 240.0f) - 1, c1 = (i32)ceilf(x1 / 240.0f) + 1;
+        for (i32 c = c0; c <= c1; c++) {
+            u32 h2 = nf_hash_u32((u32)c * 2654435761u);
+            f32 cx = c * 240.0f + (h2 & 127);
+            DrawLine((int)vx(v, cx), (int)vy(v, NF_ASPHALT_Y + 10.0f + (h2 >> 7) % 40),
+                     (int)vx(v, cx + 60.0f + (h2 >> 5) % 50),
+                     (int)vy(v, NF_ASPHALT_Y + 20.0f + (h2 >> 9) % 60),
+                     (Color){ 110, 140, 170, 140 });
+        }
+    } else {
     DrawRectangle((int)vx(v, x0), (int)vy(v, NF_ASPHALT_Y),
                   (int)((x1 - x0) * z), (int)(NF_ASPHALT_H * z + 1.0f),
-                  (Color){ 21, 20, 28, 255 });
+                  scenery_remap_road((Color){ 21, 20, 28, 255 }));
     DrawRectangle((int)vx(v, x0), (int)vy(v, NF_ASPHALT_Y),
                   (int)((x1 - x0) * z), (int)(1.0f * z + 0.5f),
-                  (Color){ 36, 35, 46, 255 });
+                  scenery_remap_road((Color){ 36, 35, 46, 255 }));
+    }
 
     // center dashes
     i32 d0 = (i32)floorf(x0 / 90.0f) - 1;
     i32 d1 = (i32)ceilf(x1 / 90.0f) + 1;
+    if (!sc->water && !sc->ice) {
     for (i32 d = d0; d <= d1; d++) {
         if ((d & 1) == 0) continue;
         DrawRectangle((int)vx(v, d * 90.0f),
                       (int)vy(v, NF_ASPHALT_Y + NF_ASPHALT_H * 0.48f),
                       (int)(34 * z + 0.5f), (int)(2 * z + 0.5f),
                       (Color){ 240, 210, 80, 110 });
+    }
     }
     // crosswalk stripes every 1500px
     i32 zw0 = (i32)floorf(x0 / 1500.0f) - 1, zw1 = (i32)ceilf(x1 / 1500.0f) + 1;
@@ -212,9 +289,11 @@ void roads_draw(const World *w, const CameraState *cam, int screenW, int screenH
 
     // --- elevated highways --------------------------------------------------
     draw_highway(v, vis, NF_Y_HIGHWAY_MID, 46.0f, time,
-                 (Color){ 26, 27, 40, 255 }, (Color){ 66, 70, 92, 255 }, w, env);
+                 scenery_remap_road((Color){ 26, 27, 40, 255 }),
+                 scenery_remap_road((Color){ 66, 70, 92, 255 }), w, env);
     draw_highway(v, vis, NF_Y_HIGHWAY_TOP, 42.0f, time,
-                 (Color){ 22, 23, 35, 255 }, (Color){ 58, 62, 84, 255 }, w, env);
+                 scenery_remap_road((Color){ 22, 23, 35, 255 }),
+                 scenery_remap_road((Color){ 58, 62, 84, 255 }), w, env);
 
     // ramps at district boundaries (top->mid, mid->street) — one per boundary
     for (int di = 1; di < w->districtCount; di++) {
