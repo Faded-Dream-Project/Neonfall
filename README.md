@@ -90,10 +90,13 @@ All of these are also clickable buttons on the right-side toggle panel.
   with a crawling climber light), glowing sky-lane traffic weaving above
   the towers, and the ad blimps. City-owned sky lights (searchlights,
   sky-lane traffic) go dark during blackouts.
-- **Buildings**: setback tiers, windows drawn as run-length merged strips
-  from position hashes (stable, some flickering), neon edge strips, rooftop
-  details (beacons, water tanks, dishes, AC units, spires), procedural
-  corporate logos on facades, snow caps in winter.
+- **Buildings**: setback tiers that widen toward the base (the v6
+  generator stacks from the street up — wide base on the ground line,
+  cornices at every setback, roof details on the narrow top), windows
+  drawn as run-length merged strips from position hashes (stable, some
+  flickering), neon edge strips, rooftop details (beacons, water tanks,
+  dishes, AC units, spires), procedural corporate logos on facades, snow
+  caps in winter.
 - **Roads on 3 levels**: the street plus two elevated highways on pillars
   (lane dashes, guard rails, sodium lamps) with ramps at district boundaries.
   The road network is generated FIRST and buildings are placed only in the
@@ -148,20 +151,25 @@ working in every scenery.
 
 1. **NEON MEGACITY** — dense tall towers pressed together (12-40px gaps),
    classic tiered shapes, block/tower parallax layers, flying-car sky lanes.
-2. **ORBITAL SKY CITY** — airy stalk towers with disc and ring crowns (drawn
-   wider than the stalk), huge gaps, white glass podiums, disc-on-stalk
-   parallax, hover pods and big cargo drones between the spires.
+2. **ORBITAL SKY CITY** — airy stalk towers with disc and ring crowns
+   (the disc is about twice the stalk width), huge gaps, podium collars,
+   lit window bands and edge-shaded stalks at street level, disc-on-stalk
+   parallax at matching proportions, hover pods and big cargo drones
+   between the spires.
 3. **TOXIC FOUNDRY** — a LOW skyline of wide refineries with roof pipe racks,
    tanks and flare stacks, tall thin smokestacks with drifting smoke and red
    beacons, cooling towers with steam plumes, pipe bridges across the gaps,
    ore crawlers on the streets, acid pools in the ground.
 4. **CRYO ARCOLOGY** — sparse giants: huge glass domes with lit interiors
-   and tiny buildings inside, hex ice spires with bright edges, dome parallax,
-   a frozen lake with cracks and window reflections, tracked snowcats.
+   and tiny buildings inside, hex ice spires with facet ridges and a bright
+   windward edge, flowing aurora curtains (per-vertex-gradient strips), dome
+   parallax, a frozen lake with cracks and window reflections, tracked
+   snowcats.
 5. **SUNKEN HARBOR** — towers with pier legs rising from water that takes
    the lower third: animated surface, neon reflections, ferries on a water
    lane, cargo drones, harbor cranes with swinging containers, container
-   stacks, and a lighthouse with a rotating beam.
+   stacks, and a lighthouse with a rotating beam; a tall, dense far-port
+   skyline fills the gaps between the towers.
 
 `--selftest-diff` verifies this GEOMETRICALLY: every scenery pair must differ
 in structure (building-shape / silhouette-kind / vehicle-type / ad-kind
@@ -225,9 +233,9 @@ screenshot tour with the pixel analyzers. The individual pieces:
 
 | Test | What it verifies |
 | --- | --- |
-| `./neonfall --selftest-world 200` | no building intersects a road footprint, every building stands on the ground line, generation is deterministic |
-| `./neonfall --selftest-ads` | the ad CONTENT gate: 30 zoom-1.0 views at 1080p assert >= 5 distinct ad messages per frame, >= 6 distinct READABLE ads (>= 16 px text), no message repeated more than twice per frame, and no ad text shorter than 12 characters (corp logo tiles, price/countdown tiles and the news ticker are exempt). The ad library must hold 150+ full messages |
-| `./neonfall --selftest-layout` | the ad layer is geometrically sound: 72 views (1280x720 + 1920x1080, zooms 0.6/1.0/1.5, 12 positions each) assert that **no two ads overlap** (inflated 8 px), every ad's text **fits its own panel** (pixel-measured), every ad has a **backing panel + border**, no ad is more than **20% hidden by a HUD panel**, and every zoom-1.0 view shows **6+ readable ads** (text >= 16 px). It also walks every vertical support on screen: highway pillars only under decks, thick concrete, ending exactly on the ground; street lamps and foreground props short |
+| `./neonfall --selftest-world 200` | no building intersects a road footprint, every building stands on the ground line, setback tiers widen monotonically toward the base (200 seeds x 5 sceneries), generation is deterministic |
+| `./neonfall --selftest-ads` | the ad CONTENT gate: 30 zoom-1.0 views at 1080p assert >= 5 distinct ad messages per frame, >= 6 distinct READABLE ads (>= 16 px text), no message repeated more than twice per frame, and no ad text shorter than 12 characters (corp logo tiles, price/countdown tiles and the news ticker are exempt). The ad library must hold 150+ full messages. v6: ads come from per-corp voice pools (district facades advertise other corps too, every second slot), and dedupe is spatial — a line never re-serves within 2600 world px of its last placement |
+| `./neonfall --selftest-layout` | the ad layer is geometrically sound: 72 views (1280x720 + 1920x1080, zooms 0.6/1.0/1.5, 12 positions each) assert that **no two ads overlap** (inflated 8 px), every ad's text **fits its own panel** (pixel-measured), every ad has a **backing panel + border**, no ad is more than **20% hidden by a HUD panel**, every **brand row is >= 12 px** at zoom >= 1.0, and every zoom-1.0 view shows enough readable ads (text >= 16 px): **6 at 1920x1080, 4 at 1280x720** — scaled by window width, because the owner's v6 cap of 6-10 visible ads per zoom-1.0 1080p view would otherwise be impossible in the narrower 720p window. It also walks every vertical support on screen: highway pillars only under decks, thick concrete, ending exactly on the ground; street lamps and foreground props short |
 | `./neonfall --selftest F D` | screenshot tour (12 districts, environment changes, blackouts) |
 | `python3 tests/scripts/itest_p1.py` | every HUD and pause-menu button via REAL injected mouse events (xdotool), 23 checks |
 | `python3 tests/scripts/itest_p2.py` | readable-ad count at four real minimap-clicked camera positions at 1080p zoom 1.0 (bar: >= 6) |
@@ -240,11 +248,17 @@ per-building facade slot allocator, pixel-measured text that is never cut
 off, HUD/edge/planet fade rules) live in `src/billboards.c`. The copy is a
 library of 200+ original full messages ("BRAND // tagline [price]") in
 `src/adcopy.c`, one voice per corporation plus citywide independents, served
-per-district ROUND-ROBIN: a line repeats only after every other line of the
-district pool was used, so a single view never shows the same message twice.
-Short texts survive only as the formats the spec allows: corp logo tiles
-(lamp band), price/countdown tiles (commercials, kiosks) and stacked-slogan
-posters/banners whose words still form a complete 12+ character slogan.
+per-district AND per-corp round-robin (v6: a district is owned by one corp,
+but its billboards advertise other corps too — every second ad slot is an
+outsider brand). A line never re-serves within 2600 world px of its last
+placement (spatial dedupe), so a single view never shows the same message
+twice. Density targets the owner's v6 cap: **6-10 ads visible at zoom 1.0
+at 1920x1080** (the selftest reports ~8.7), spread over facade heights
+instead of stacked in the lower third, and every brand row is >= 12 px tall
+at zoom 1.0. Short texts survive only as the formats the spec allows: corp
+logo tiles (lamp-band fallback), price/countdown tiles (commercials,
+kiosks) and stacked-slogan posters/banners whose words still form a complete
+12+ character slogan.
 
 ## Verification & known limitations
 

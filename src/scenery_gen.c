@@ -56,7 +56,7 @@ static void gen_init(void) {
     g->silMegaH[0] = 340; g->silMegaH[1] = 300; g->silMegaH[2] = 260;
     g->silKind[0] = SILK_DISC;
     g->silKind[1] = SILK_DISC;
-    g->silKind[2] = SILK_SPIRE;
+    g->silKind[2] = SILK_DISC;   // v6: SPIRE triangles read as pine trees
 
     // --- 2. TOXIC FOUNDRY: low wide refineries + tall thin stacks ----------
     g = &GEN[2];
@@ -117,12 +117,14 @@ static void gen_init(void) {
     g->shapeMix[BSHAPE_TOWER] = 6;
     g->shapeMix[BSHAPE_WATER_TOWER] = 2;
     g->shapeMix[BSHAPE_CRANE_BLDG] = 2;             // low container blocks
-    g->silCellW[0][0] = 200; g->silCellW[0][1] = 460;
-    g->silCellW[1][0] = 170; g->silCellW[1][1] = 400;
-    g->silCellW[2][0] = 150; g->silCellW[2][1] = 360;
-    g->silH[0][0] = 100; g->silH[0][1] = 300;
-    g->silH[1][0] = 90;  g->silH[1][1] = 260;
-    g->silH[2][0] = 80;  g->silH[2][1] = 220;
+    // v6: taller + denser far layers — with 90-260px gaps the old 80-300px
+    // silhouettes left huge black voids between the harbor towers
+    g->silCellW[0][0] = 150; g->silCellW[0][1] = 340;
+    g->silCellW[1][0] = 130; g->silCellW[1][1] = 300;
+    g->silCellW[2][0] = 115; g->silCellW[2][1] = 270;
+    g->silH[0][0] = 180; g->silH[0][1] = 520;
+    g->silH[1][0] = 160; g->silH[1][1] = 460;
+    g->silH[2][0] = 140; g->silH[2][1] = 380;
     g->silMegaH[0] = 320; g->silMegaH[1] = 280; g->silMegaH[2] = 240;
     g->silKind[0] = SILK_CRANE;
     g->silKind[1] = SILK_BLOCK;

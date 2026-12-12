@@ -12,6 +12,7 @@
 #include "scenery_gen.h"
 #include "font.h"
 #include "roads.h"
+#include "buildings.h"
 #include "stats.h"
 
 #include <stdio.h>
@@ -119,6 +120,46 @@ static int selftest_world(int seeds) {
                     bad++;
                 }
             }
+            // v6: setback tiers narrow monotonically toward the top. The
+            // base tier owns the full footprint and stands on the ground
+            // line; no tier may leave the footprint or the building rect.
+            Tier tr[3];
+            int nt = buildings_tiers(b, tr, 3);
+            f32 prevW = 0.0f;
+            for (int t = 0; t < nt; t++) {
+                // out[] is top-down: each tier must be at least as wide as
+                // the tier ABOVE it (widths grow monotonically downward)
+                if (tr[t].w < prevW - 0.01f) {
+                    printf("FAIL seed %llu scenery %d: building %d tier %d is "
+                           "narrower (%.0f) than the tier above (%.0f) — tiers "
+                           "must widen toward the base\n",
+                           (unsigned long long)seed, sc, i, t, tr[t].w, prevW);
+                    bad++;
+                }
+                prevW = tr[t].w;
+                if (tr[t].x < b->x - 0.01f ||
+                    tr[t].x + tr[t].w > b->x + b->w + 0.01f ||
+                    tr[t].y < b->y - 0.01f ||
+                    tr[t].y + tr[t].h > b->y + b->h + 0.01f) {
+                    printf("FAIL seed %llu scenery %d: building %d tier %d "
+                           "escapes its footprint/rect\n",
+                           (unsigned long long)seed, sc, i, t);
+                    bad++;
+                }
+            }
+            if (nt > 0 && (fabsf(tr[nt - 1].x - b->x) > 0.01f ||
+                           fabsf(tr[nt - 1].w - b->w) > 0.01f)) {
+                printf("FAIL seed %llu scenery %d: building %d base tier is "
+                       "not the full footprint\n",
+                       (unsigned long long)seed, sc, i);
+                bad++;
+            }
+            if (nt > 0 && fabsf(tr[0].y - b->y) > 0.01f) {
+                printf("FAIL seed %llu scenery %d: building %d top tier does "
+                       "not start at the building top\n",
+                       (unsigned long long)seed, sc, i);
+                bad++;
+            }
             if (bad > 4) break;
         }
         if (bad == 0 && s == 0) {
@@ -144,7 +185,7 @@ static int selftest_world(int seeds) {
     }
     printf("selftest-world: PASS — %d buildings, %d ramps across all 5 scenery "
            "layouts, all on the ground line, no road/footprint overlaps, "
-           "deterministic\n",
+           "tier widths monotone (narrowing upward), deterministic\n",
            buildings, ramps);
     return 0;
 }
@@ -203,6 +244,18 @@ static int selftest_layout(App *app) {
                     BbAdInfo info;
                     if (!bb_ad_info(bb, &tmp.cam, tmp.screenW, tmp.screenH, &info))
                         continue;
+                    // (f) v6 brand rows are readable at zoom >= 1.0
+                    if (cam.zoom >= 1.0f && info.screen.width >= 90.0f) {
+                        BbTextLayout tl;
+                        bb_text_layout(bb, info.screen.width, info.screen.height, &tl);
+                        if (tl.brandFs > 0.01f && tl.brandFs < 11.5f) {
+                            printf("FAIL %dx%d z=%.2f pos %d: ad %d kind %d "
+                                   "brand row only %.1f px (need >= 12)\n",
+                                   tmp.screenW, tmp.screenH, cam.zoom, k, i,
+                                   bb->kind, tl.brandFs);
+                            fails++;
+                        }
+                    }
                     f32 hidden = bb_hud_hidden_fraction(info.screen, panels, nPanels);
                     f32 outside = bb_edge_outside_fraction(info.screen,
                                                           tmp.screenW, tmp.screenH);
@@ -263,12 +316,17 @@ static int selftest_layout(App *app) {
                         }
                     }
                 }
-                // (e) readability bar at zoom 1.0
+                // (e) readability bar at zoom 1.0 — scaled by window width:
+                // a 1280px window shows 2/3 of the world a 1920px window
+                // shows, so requiring 6 readable there would force the ad
+                // density that the owner's "6-10 ads at zoom 1.0 at 1080p"
+                // cap forbids (v6). 6 at 1920x1080, 4 at 1280x720.
                 if (cam.zoom == 1.0f) {
+                    int needReadable = tmp.screenW >= 1920 ? 6 : 4;
                     if (readable < readableMin) readableMin = readable;
-                    if (readable < 6) {
-                        printf("FAIL %dx%d pos %d: only %d readable ads (need 6)\n",
-                               tmp.screenW, tmp.screenH, k, readable);
+                    if (readable < needReadable) {
+                        printf("FAIL %dx%d pos %d: only %d readable ads (need %d)\n",
+                               tmp.screenW, tmp.screenH, k, readable, needReadable);
                         int rk[BB_KIND_COUNT] = { 0 }, vk[BB_KIND_COUNT] = { 0 };
                         for (int q = 0; q < nVis; q++) {
                             vk[vis[q].kind]++;
@@ -579,6 +637,12 @@ static int selftest_ads(App *app) {
             }
             if (!seen) distinct++;
             if (!seenR && vis[i].fs >= 16.0f) distinctReadable++;
+        }
+        if (getenv("NF_ADS_DEBUG")) {
+            printf("VIEW pos %d x=%.0f: %d visible", k, cam.x, nVis);
+            for (int q = 0; q < nVis; q++)
+                printf(" | %d/%.0f '%s'", vis[q].kind, vis[q].fs, vis[q].text);
+            printf("\n");
         }
         if (distinct < minDistinct) minDistinct = distinct;
         if (distinctReadable < minReadable) minReadable = distinctReadable;

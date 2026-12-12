@@ -24,7 +24,7 @@ CFLAGS  += -std=c11 -Wall -Wextra -O2
 # Draw-call instrumentation: every raylib draw API call Neonfall makes is
 # routed through glcount.c wrappers that count calls + estimated primitives
 # (printed in the FPS overlay). raylib-internal calls are not affected.
-WRAPFLAGS = -Wl,--wrap=rlSetTexture,--wrap=BeginScissorMode,--wrap=EndScissorMode,--wrap=DrawRectangle,--wrap=DrawRectangleLines,--wrap=DrawRectangleGradientV,--wrap=DrawLine,--wrap=DrawLineEx,--wrap=DrawLineStrip,--wrap=DrawCircle,--wrap=DrawCircleLines,--wrap=DrawEllipse,--wrap=DrawPixel,--wrap=DrawTriangle,--wrap=DrawTextEx,--wrap=DrawTextureRec,--wrap=DrawTexturePro
+WRAPFLAGS = -Wl,--wrap=rlSetTexture,--wrap=BeginScissorMode,--wrap=EndScissorMode,--wrap=DrawRectangle,--wrap=DrawRectangleLines,--wrap=DrawRectangleGradientV,--wrap=DrawLine,--wrap=DrawLineEx,--wrap=DrawLineStrip,--wrap=DrawCircle,--wrap=DrawCircleLines,--wrap=DrawEllipse,--wrap=DrawPixel,--wrap=DrawTriangle,--wrap=DrawTriangleStrip,--wrap=DrawTextEx,--wrap=DrawTextureRec,--wrap=DrawTexturePro
 LDFLAGS += $(WRAPFLAGS)
 
 # The raylib version Neonfall builds against (bump here; source has a

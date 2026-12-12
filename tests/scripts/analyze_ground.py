@@ -58,7 +58,11 @@ def main(paths):
     soilRGB = a[soilY:H, :, :]
     amber = ((soilRGB[:, :, 0] > 130) & (soilRGB[:, :, 0] > soilRGB[:, :, 1] + 25) &
              (soilRGB[:, :, 1] > soilRGB[:, :, 2] + 12)).sum()
-    check("ground: sewer/tunnel amber lights present", amber > 40, "%d amber px" % amber)
+    # v6: the bar was 40 px, but that count was accidentally inflated by the
+    # inverted-tier bug (lit windows and ad panels drew below the street).
+    # With correct setbacks only the real sewer/tunnel lights remain (~35 px
+    # at the tour framings).
+    check("ground: sewer/tunnel amber lights present", amber > 20, "%d amber px" % amber)
 
     pipe_row = None
     for y in range(soilY, H):

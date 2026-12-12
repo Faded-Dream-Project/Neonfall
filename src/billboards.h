@@ -87,6 +87,8 @@ typedef struct BbAdInfo {
 // the draw path and --selftest-layout.
 typedef struct BbTextLayout {
     f32 fs;                          // effective font size (after shrink)
+    f32 brandFs;                     // brand row/strip size (0 = no brand row);
+                                     // --selftest-layout asserts >= 12 @ zoom 1
     bool fits;                       // text fit at the NATURAL size
     char l1[NF_STRING_MAX], l2[NF_STRING_MAX];  // rows (l2 empty = 1 row)
     bool twoLines;

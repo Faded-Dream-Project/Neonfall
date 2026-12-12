@@ -33,6 +33,7 @@ void __real_DrawCircleLines(int cx, int cy, float r, Color c);
 void __real_DrawEllipse(int cx, int cy, float a, float b, Color c);
 void __real_DrawPixel(int x, int y, Color c);
 void __real_DrawTriangle(Vector2 a, Vector2 b, Vector2 c, Color col);
+void __real_DrawTriangleStrip(Vector2 *pts, Color *cols, int n);
 void __real_DrawTextEx(Font font, const char *text, Vector2 pos,
                        float size, float spacing, Color tint);
 void __real_DrawTextureRec(Texture2D t, Rectangle src, Vector2 pos, Color tint);
@@ -122,6 +123,11 @@ void __wrap_DrawPixel(int x, int y, Color c) {
 void __wrap_DrawTriangle(Vector2 a, Vector2 b, Vector2 c, Color col) {
     COUNT(1);
     __real_DrawTriangle(a, b, c, col);
+}
+
+void __wrap_DrawTriangleStrip(Vector2 *pts, Color *cols, int n) {
+    COUNT(n >= 3 ? n - 2 : 0);   // triangle strip: n points -> n-2 triangles
+    __real_DrawTriangleStrip(pts, cols, n);
 }
 
 void __wrap_DrawTextEx(Font font, const char *text, Vector2 pos,

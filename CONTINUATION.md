@@ -170,6 +170,119 @@ billboards-after-world-generation init-order fix. Verified by
 `tests/scripts/itest_p1.py` (23/23: every HUD and pause-menu button via
 real injected mouse events).
 
+## v6 (2026-12-12): visual QA with eyes — tiers, ads, glow, scenery polish
+
+The owner reviewed the v5 screenshots with EYES this time and flagged four
+defects. Every fix below was verified by rendering screenshots and LOOKING
+at them (contact sheets per scenery, crops for detail), not just by
+geometry gates.
+
+1. **INVERTED TIERS FIXED** (`buildings.c build_tiers`). The old generator
+   stacked tiers TOP-DOWN: tiers[0] sat at the building top with the FULL
+   footprint width and every lower tier was inset — overhanging tops,
+   narrower bases. Worse, the per-tier height fraction (0.5 + hash*1.24)
+   could exceed the remaining height, so the top tier OVERSHOT the street
+   line by up to 74% of the building height — lit windows and ad panels
+   drew below the ground in ~60% of tiered buildings (the "city under the
+   road" in every v5 street screenshot). The v6 generator stacks from the
+   STREET up: the base tier owns the full footprint (wide base + the
+   existing foundation plinth + footing slab), every tier above is set back
+   on both sides (inset 8-16% per level), heights split bottom-up (base
+   tallest, top tier >= 64px), and no tier ever leaves [b->y, b->y+b->h].
+   tiers[] is now TOP-DOWN (index 0 = topmost/narrowest); every roof detail
+   (draw_roof, snow cap, ice cap, flare stack, draw_shape_tops) moved to
+   tiers[0] — the old code drew them at the BOTTOM tier's top edge, i.e.
+   mid-facade on ~40% of tiered buildings. Cornices: each setback shows the
+   exposed shoulder of the wider tier below. Facade fins / foundry pipes /
+   orbital glass bands iterate per tier. New public geometry:
+   buildings_tiers() + buildings_facade_width_at(b, y) — the ad layer and
+   the selftest share the exact same tier stack. `--selftest-world` now
+   also asserts, for 200 seeds x 5 sceneries: tier widths monotone
+   (wider toward the base), every tier inside the footprint/rect, the base
+   tier == the full footprint, the top tier starts at the building top.
+
+2. **ADS: 6-10 VISIBLE AT ZOOM 1.0** (was ~14-16, clustered in the lower
+   third). `--selftest-ads` reports 260 visible ads / 30 views = 8.7 per
+   view. Changes in billboards_create: primary LED wall 90% -> 55% of wide
+   facades with its bottom edge spread over street-352..-632 (was pinned at
+   the band bottom); second wall 60% -> 34% at street-618..-1298; vertical
+   banners 72% -> 36% with the stack bottom at street-390..-688; holos
+   62% -> 22% at street-468..-768 (all clamped into the facade tier they
+   sit on via buildings_facade_width_at — upper tiers are narrower); the
+   awning row 100% -> 25%; street shop signs stay on every facade (one per
+   facade, a second only on >= 480px facades, 50%); the v5 sidewalk-poster
+   row is GONE; lamp slots now always TRY a slogan poster (bare corp-logo
+   tiles only as the fit-fallback — fixed empty tiles ate visible slots);
+   road landing pads are 800px wide with THREE kiosks (pads have no
+   facades; every text ad counts under the cap). Rooftop signs clamp to the
+   TOP tier width (they used the footprint width and could overhang the
+   narrowed top).
+
+3. **BRAND MIX + BRAND TEXT >= 12px**. adcopy.c gained per-corp VOICE pools
+   (8 corps + citywide independents) next to the per-district pools; every
+   second ad slot of a building / lamp row / kiosk row is an OUTSIDER corp
+   (pick_ad_corp alternates by ordinal), so any view shows several brands;
+   the district is still visibly owned by one corp (majority). Dedupe is
+   now SPATIAL (s_lineLastX/s_sloganLastX: a line never re-serves within
+   2600 world px of its last placement, whatever pool served it) — the old
+   pick-count ring deduped only the last 14 picks WORLD-WIDE, so pad
+   kiosks generated after all 140 buildings could re-serve a line from a
+   nearby facade ("NYX BIOFORMS" x2), and with 14 picks the ring also
+   missed view-spanning repeats ("ORBITAL VACAY" x3). Brand rows: banner
+   strips 18px tall with 12-15px text (was 8px), holo brand rows >= 12px,
+   and BbTextLayout.brandFs (single source of truth with the draw code) is
+   asserted >= 12px at zoom >= 1.0 by --selftest-layout. The readable bar
+   at zoom 1.0 is now scaled by window width (6 at 1920x1080, 4 at
+   1280x720): a 1280px window shows 2/3 of the world, and requiring 6
+   readable there would force the density the 6-10 cap forbids.
+
+4. **ROUND GLOW DISCS -> SOFT RECTANGULAR GLOW** (bb_glow): three nested
+   rectangles hugging the panel (pad 7/16/30px, alpha fractions
+   0.42/0.26/0.13 of the old single-disc alpha) instead of one big circle —
+   the saucer silhouettes behind panels are gone, the bloom matches the
+   sign shape.
+
+5. **SCENERY POLISH (Phase 4, all from looking at the v5 sheets)**:
+   - megacity: the storefront glow strip became a vertical gradient (the
+     hard-edged grey band sliced across every facade); facades no longer
+     draw below the street (tier overshoot).
+   - orbital: SILK_DISC silhouettes re-proportioned (disc 2x the stalk, was
+     10x — mushroom/tables at distance), mid-layer SPIRE triangles swapped
+     for DISC towers (they read as a pine forest); main-layer stalks got
+     podium collars, edge shading, lit window bands and a darker body (the
+     street view used to show blank white slabs — the disc crowns live at
+     the tower tops, off-screen at street level).
+   - foundry: stacks/refineries keep their look; pipe risers unchanged.
+   - cryo: the AURORA was rebuilt as smooth per-vertex-color triangle
+     strips (rlgl, 3 nested bands per ribbon, edges following drifting
+     sine curves, transparent tops) — the old 18-segment rectangles made a
+     hard-edged "green brick wall"; ice spires got facet strips, ridge
+     lines, stronger leeward shading and lost the 70px roof mast (read as
+     a flag pole); the 720px roof spike on every cryo tower is gone.
+   - harbor: far layers taller + denser (silH 140-520, cells 115-340 — the
+     old 80-300px silhouettes left huge black voids between the towers).
+   - ALL sceneries: the per-building window palettes now LERP toward the
+     scenery tint (55%) instead of being replaced — cryo/harbor/orbital
+     towers no longer wear one flat cyan confetti; holo panels darker
+     (alpha 34 -> 62) so their text survives on pale facades.
+
+   DrawTriangleStrip got a --wrap counter (glcount.c) so the aurora strips
+   stay inside the PRM budget. tests/scripts/analyze_ground.py: the sewer-
+   light amber bar recalibrated 40 -> 20 px — the old count was inflated by
+   the tier-overshoot bug (facade glow below the street).
+
+Gate results after v6 (sandbox, llvmpipe): selftest-world PASS (200 seeds
+x 5 sceneries + tier monotonicity), selftest-layout PASS (72 views, 637
+visible ads, min readable 4 @ 720p / 6 @ 1080p, brand rows >= 12px),
+selftest-ads PASS (260 visible / 30 views = 8.7 per view, min distinct 6,
+min distinct readable 6, worst repeat 1), selftest-diff PASS, budget at
+zoom 0.35 storm/heavy rain 1080p: D <= ~140 (bar 400), PRM <= ~13k (bar
+25,000). NOT verified this session: real FPS (software GL), the xdotool
+interaction tests (itest_p1/p2/p3, itest_hud — xdotool is not installed in
+this sandbox; they were green in earlier sessions and nothing in v6
+changed HUD/interaction code paths), and the 10,800-frame per-scenery
+soak (only the 402-frame `make check` tour ran here).
+
 ## Gotchas learned (do not re-trip)
 
 - Every world->screen draw MUST be `origin + world*zoom` (origin alone only
@@ -214,6 +327,22 @@ real injected mouse events).
 - Avoid redefining raylib's `MAGENTA` (we renamed ours CUR_*).
 - gcc dislikes nested `Color`-in-struct aggregate initializers
   (`-Wmissing-braces`); environment tables are runtime-initialized instead.
+- This sandbox has NO X11 dev headers and no xauth/xdotool: xvfb-run fails
+  ("xauth command not found" — run `Xvfb :99 -screen 0 1920x1080x24 &` and
+  `DISPLAY=:99 ...` instead), and the itest_* mouse-injection suites cannot
+  run here. The bundled raylib builds against a locally extracted sysroot:
+  `apt-get download libxrandr-dev libxcursor-dev libxi-dev libxinerama-dev
+  libgl-dev libglx-dev libglvnd-dev libxfixes-dev` + `dpkg-deb -x` into
+  `third_party/sysroot/` (the Makefile picks it up via SYSROOT_INC).
+- raylib 6.2's DrawTriangleStrip takes ONE color for the whole strip —
+  per-vertex gradients need rlBegin(RL_TRIANGLES)/rlColor4ub directly (see
+  draw_aurora in sky.c), and the wrapper counter must be added by hand
+  (nf_stats_add NF_ST_PRIMS/NF_ST_API) since --wrap only covers the public
+  Draw API.
+- Old v1-v5 build_tiers stacked TOP-DOWN and could overshoot the street
+  line (th = h * (0.5..1.74)); tiers[] is now TOP-DOWN (0 = topmost,
+  n-1 = base) — anything "roof-like" goes on tiers[0], anything "at the
+  street" on tiers[n-1].
 
 ## v4 (2026-12-12): five different cities, real ads, showpiece skies
 

@@ -11,6 +11,7 @@
 #include "stats.h"
 
 #include "raylib.h"
+#include "rlgl.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -410,36 +411,77 @@ static void draw_ships(const SkyParams *p, int screenW, int screenH,
     }
 }
 
+// v6: each ribbon is THREE smooth per-vertex-color triangle strips (wide
+// faint band, mid band, thin bright lower edge) whose edges follow drifting
+// sine curves. The old 18-segment rectangles made hard steps — the "green
+// brick wall". The strips fade to transparent at their top edge, so the
+// curtain glows at its base and dissolves upward like a real aurora.
+// rlgl is used directly because raylib's DrawTriangleStrip takes one color
+// for the whole strip; these need a vertical gradient per column.
 static void draw_aurora(const SkyParams *p, int screenW, int screenH,
                         f32 night, f32 time) {
     if (night < 0.35f || p->auroraRibbons <= 0) return;
+    const int SEG = 22;
+    f32 px[2 * (SEG + 1)], py[2 * (SEG + 1)];
+    static Color topCol[2 * 23], botCol[2 * 23];   // per-column strip colors
     for (int ribbon = 0; ribbon < p->auroraRibbons; ribbon++) {
         f32 frac = (f32)ribbon / (f32)p->auroraRibbons;
         f32 baseY = (f32)screenH *
-                   (p->auroraFullSky ? 0.04f + frac * 0.52f
-                                     : 0.10f + frac * 0.22f);
+                    (p->auroraFullSky ? 0.04f + frac * 0.52f
+                                      : 0.10f + frac * 0.22f);
         f32 phase = time * (0.22f + frac * 0.08f);
         f32 alpha = (p->auroraFullSky ? 96.0f : 60.0f) * night *
                     (0.5f + 0.5f * sinf(time * 0.4f + ribbon * 2.1f));
         if (alpha < 6.0f) continue;
-        // ribbon color drifts along its length (aurorae are never flat)
-        for (int s = 0; s < 18; s++) {
-            f32 x0 = (s / 18.0f) * (f32)screenW;
-            f32 w = (f32)screenW / 18.0f + 2.0f;
-            f32 sway = sinf(phase + s * 0.55f + ribbon) *
-                       (p->auroraFullSky ? 22.0f : 14.0f);
-            f32 h = (58.0f + 26.0f * sinf(phase * 1.3f + s * 0.8f)) *
-                    (p->auroraFullSky ? 1.35f : 1.0f) *
-                    nf_clampf(night, 0.0f, 1.0f);
-            Color top = nf_fade(p->auroraCol, 0);
-            Color bot = nf_fade(p->auroraCol, (u8)alpha);
-            if ((s + ribbon) % 5 == 2)
-                bot = nf_lerp_color(bot, nf_fade(WHITE, (u8)alpha), 0.30f);
-            DrawRectangleGradientV((int)x0, (int)(baseY + sway), (int)w, (int)h,
-                                  bot, top);
+        static const f32 BAND_W[3] = { 1.00f, 0.60f, 0.24f };
+        static const f32 BAND_A[3] = { 0.40f, 0.72f, 1.30f };
+        for (int band = 0; band < 3; band++) {
+            for (int s = 0; s <= SEG; s++) {
+                f32 t = (f32)s / (f32)SEG;
+                f32 x = t * (f32)screenW;
+                f32 sway = sinf(phase + t * 9.0f + ribbon * 1.3f) *
+                               (p->auroraFullSky ? 22.0f : 14.0f) +
+                           sinf(phase * 1.7f + t * 23.0f + ribbon * 2.0f) * 6.0f;
+                f32 h = (58.0f + 26.0f * sinf(phase * 1.3f + t * 7.0f +
+                                              ribbon * 0.7f)) *
+                        (p->auroraFullSky ? 1.35f : 1.0f) * BAND_W[band] *
+                        nf_clampf(night, 0.0f, 1.0f);
+                u8 a = (u8)nf_clampf(alpha * BAND_A[band], 0.0f, 235.0f);
+                Color edge = p->auroraCol;
+                if ((s + ribbon + band) % 7 == 2)   // colour drift along the ribbon
+                    edge = nf_lerp_color(edge, WHITE, 0.35f);
+                px[2 * s] = x;
+                py[2 * s] = baseY + sway - h;              // top: transparent
+                px[2 * s + 1] = x;
+                py[2 * s + 1] = baseY + sway + h * 0.30f;  // base: bright
+                topCol[2 * s] = nf_fade(edge, 0);
+                topCol[2 * s + 1] = nf_fade(edge, 0);
+                botCol[2 * s] = nf_fade(edge, a);
+                botCol[2 * s + 1] = nf_fade(edge, a);
+            }
+            rlSetTexture(rlGetTextureIdDefault());
+            rlBegin(RL_TRIANGLES);
+            for (int s = 0; s < SEG; s++) {
+                int i0 = 2 * s, i1 = 2 * s + 1, i2 = 2 * s + 2, i3 = 2 * s + 3;
+                rlColor4ub(topCol[i0].r, topCol[i0].g, topCol[i0].b, topCol[i0].a);
+                rlVertex2f(px[i0], py[i0]);
+                rlColor4ub(botCol[i1].r, botCol[i1].g, botCol[i1].b, botCol[i1].a);
+                rlVertex2f(px[i1], py[i1]);
+                rlColor4ub(topCol[i2].r, topCol[i2].g, topCol[i2].b, topCol[i2].a);
+                rlVertex2f(px[i2], py[i2]);
+                rlColor4ub(topCol[i2].r, topCol[i2].g, topCol[i2].b, topCol[i2].a);
+                rlVertex2f(px[i2], py[i2]);
+                rlColor4ub(botCol[i1].r, botCol[i1].g, botCol[i1].b, botCol[i1].a);
+                rlVertex2f(px[i1], py[i1]);
+                rlColor4ub(topCol[i3].r, topCol[i3].g, topCol[i3].b, topCol[i3].a);
+                rlVertex2f(px[i3], py[i3]);
+            }
+            rlEnd();
+            nf_stats_add(NF_ST_PRIMS, SEG * 2);
+            nf_stats_add(NF_ST_API, 1);
         }
     }
-    nf_stats_add(NF_ST_SKY, p->auroraRibbons * 18);
+    nf_stats_add(NF_ST_SKY, p->auroraRibbons * 3);
 }
 
 // rotating searchlight beams from behind the skyline

@@ -110,34 +110,31 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
             break;
         }
         case SILK_DISC: {
-            // v5: SLENDER orbital tower — thin stalk, disc crown, a second
-            // pod, a skybridge to the neighbor and a floating platform,
-            // so the skyline reads as architecture, not tents
+            // v6: slender orbital tower — ONE disc crown on a thin stalk
+            // (the v5 second pod + skybridge + platform rendered as rows of
+            // horizontal planks at silhouette distance). A slim ring arc on
+            // some towers and a tiny pod keep the variety.
             f32 cx = (f32)sx + sw * 0.5f;
-            int stalkW = (int)nf_maxf(2.0f, sw * 0.10f) + 1;
+            // v6: the disc is 2x the stalk (not 10x) — the old proportions
+            // read as mushrooms/tables at silhouette distance
+            int stalkW = (int)nf_maxf(2.0f, sw * 0.30f) + 1;
             DrawRectangle((int)(cx - stalkW * 0.5f), sy, stalkW, sh, col);
-            // main disc crown
+            // tapering collars under the crown
+            DrawRectangle((int)(cx - sw * 0.34f), (int)(sy + sh * 0.10f),
+                          (int)(sw * 0.68f) + 1, (int)(sh * 0.05f) + 1, colBot);
+            // disc crown at the top
             DrawRectangle((int)(cx - sw * 0.5f), (int)(sy + sh * 0.02f),
-                          sw, (int)(sh * 0.14f) + 1, col);
-            DrawRectangle((int)(cx - sw * 0.40f), (int)(sy + sh * 0.16f),
-                          (int)(sw * 0.80f) + 1, (int)(sh * 0.05f) + 1, colBot);
-            // ring crown on some towers
+                          sw, (int)(sh * 0.08f) + 1, col);
+            // ring arc on some towers
             if ((it->seed & 3) == 0) {
-                DrawCircleLines((int)cx, (int)(sy + sh * 0.06f),
-                                (int)(sw * 0.34f), colBot);
+                DrawCircleLines((int)cx, (int)(sy + sh * 0.07f),
+                                (int)(sw * 0.36f), colBot);
             }
-            // second pod further down
-            DrawRectangle((int)(cx - sw * 0.30f), (int)(sy + sh * 0.40f),
-                          (int)(sw * 0.60f) + 1, (int)(sh * 0.06f) + 1, colBot);
-            // skybridge to the right neighbor + floating platform
-            if (((it->seed >> 5) & 3) != 0) {
-                DrawRectangle((int)(cx + sw * 0.34f), (int)(sy + sh * 0.52f),
-                              (int)(sw * 0.9f), (int)nf_maxf(1.0f, sh * 0.03f) + 1,
-                              nf_fade(col, 170));
-            }
-            if (((it->seed >> 9) & 3) == 1) {
-                DrawRectangle((int)(cx + sw * 0.55f), (int)(sy + sh * 0.70f),
-                              (int)(sw * 0.34f) + 1, (int)(sh * 0.04f) + 1, colBot);
+            // one small pod far down the stalk
+            if (((it->seed >> 5) & 3) == 1) {
+                DrawRectangle((int)(cx - sw * 0.16f), (int)(sy + sh * 0.58f),
+                              (int)(sw * 0.32f) + 1,
+                              (int)nf_maxf(1.0f, sh * 0.03f) + 1, colBot);
             }
             break;
         }

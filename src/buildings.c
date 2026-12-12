@@ -29,28 +29,76 @@ static inline f32 vy(const View *v, f32 y) { return v->origin.y + y * v->zoom; }
 // ---------------------------------------------------------------------------
 // One facade tier (stacked segment). Megatowers get 3 tiers, normal
 // buildings 1-3, each narrower than the one below.
-typedef struct Tier {
-    f32 x, y, w, h;
-} Tier;
+// v6 SETBACKS (the v1-v5 generator was inverted): tiers stack from the
+// street UP. The BASE tier owns the full footprint width and stands on the
+// ground line; every tier above is set back on BOTH sides, so the silhouette
+// widens downward and the tower can never overhang its own base. Heights are
+// split bottom-up (base section the tallest), every tier stays inside
+// [b->y, b->y + b->h] — the old top-down split could overshoot the top tier
+// past the street line, drawing lit windows below the ground.
+// out[] is filled top->bottom: out[0] topmost (narrowest), out[n-1] base.
 static int build_tiers(const Building *b, Tier *out, int maxTiers) {
-    int n = 0;
-    f32 x = b->x, y = b->y, w = b->w, h = b->h;
-    int tiers = b->isMega ? 3 : (b->tiers + 1);
-    for (int i = 0; i < tiers && i < maxTiers; i++) {
-        f32 th = (i == tiers - 1) ? h : h * (0.5f + bhash01(b->seed, i * 7 + 3) * 1.24f);
-        out[n].x = x;
-        out[n].y = y;
-        out[n].w = w;
-        out[n].h = th;
-        n++;
-        y += th;
-        h -= th;
-        f32 inset = w * (0.06f + bhash01(b->seed, i * 13 + 5) * 0.14f);
-        x += inset;
-        w -= inset * 2.0f;
-        if (h < 90.0f) break;
+    f32 H = b->h;
+    int want = b->isMega ? 3 : (b->tiers + 1);
+    if (want > maxTiers) want = maxTiers;
+    if (H < 240.0f) want = 1;
+    else if (H < 420.0f && want > 2) want = 2;
+
+    // widths + x per level, bottom -> top (level 0 = base)
+    f32 xs[3], ws[3];
+    int n = want;
+    f32 x = b->x, w = b->w;
+    for (int i = 0; i < want; i++) {
+        xs[i] = x;
+        ws[i] = w;
+        if (i + 1 < want) {
+            f32 inset = w * (0.08f + bhash01(b->seed, (u32)(i * 13 + 5)) * 0.08f);
+            x += inset;
+            w -= inset * 2.0f;
+            if (w < 46.0f) { n = i + 1; break; }   // no sliver setbacks
+        }
+    }
+
+    // heights bottom -> top: base largest, top level keeps the remainder and
+    // never drops below 64px
+    f32 hs[3];
+    f32 hRem = H;
+    for (int i = 0; i < n; i++) {
+        if (i + 1 < n) {
+            f32 f = (n == 2) ? (0.52f + bhash01(b->seed, (u32)(i * 7 + 3)) * 0.14f)
+                   : (i == 0 ? (0.40f + bhash01(b->seed, (u32)(i * 7 + 3)) * 0.10f)
+                             : (0.56f + bhash01(b->seed, (u32)(i * 7 + 3)) * 0.12f));
+            f32 hi = hRem * f;
+            if (hRem - hi < 64.0f) hi = hRem - 64.0f;
+            hs[i] = hi;
+            hRem -= hi;
+        } else {
+            hs[i] = hRem;
+        }
+    }
+
+    f32 y = b->y;
+    for (int i = n - 1; i >= 0; i--) {   // bottom-up levels -> top-down out[]
+        out[n - 1 - i].x = xs[i];
+        out[n - 1 - i].y = y;
+        out[n - 1 - i].w = ws[i];
+        out[n - 1 - i].h = hs[i];
+        y += hs[i];
     }
     return n;
+}
+
+// public tier geometry for the ad layer and the world selftest (buildings.h)
+int buildings_tiers(const Building *b, Tier *out, int maxTiers) {
+    return build_tiers(b, out, maxTiers);
+}
+
+f32 buildings_facade_width_at(const Building *b, f32 y) {
+    Tier t[3];
+    int n = build_tiers(b, t, 3);
+    for (int i = 0; i < n; i++)
+        if (y >= t[i].y - 0.5f && y < t[i].y + t[i].h) return t[i].w;
+    return b->w;
 }
 // ---------------------------------------------------------------------------
 // Windows: merged runs per floor row.
@@ -82,8 +130,11 @@ static void draw_windows(const Building *b, const Tier *t, const District *d,
         { 255, 190, 100, 255 },   // amber
     };
     Color base = WINPAL[bhash(b->seed, 991u) % 5];
+    // v6: the scenery tint TINTS the per-building palette instead of
+    // replacing it — cryo/harbor/orbital keep window variety (the old full
+    // override made every tower the same flat cyan confetti)
     Color tint = scw->windowTint.a != 0
-                    ? scw->windowTint
+                    ? nf_lerp_color(base, scw->windowTint, 0.55f)
                     : nf_lerp_color(base, d->windowTint, 0.30f);
     u8 alpha = (u8)(225.0f * env->windows * dl);
     u32 seedX = (u32)(t->x * 0.13f);
@@ -196,7 +247,9 @@ static void draw_neon(const Building *b, const Tier *tiers, int nTiers,
                       const District *d, const Env *env, f32 dl, f32 zoom, const View *v) {
     Color neon = b->neonColorIdx ? d->neonA : d->neonB;
     u8 a = (u8)(215.0f * env->neon * dl);
-    const Tier *t = &tiers[0];
+    // v6: vertical outlines follow the BASE tier (the widest section at the
+    // street); each tier's roofline strip marks the setbacks above it.
+    const Tier *t = &tiers[nTiers - 1];
     // vertical outlines on the base tier
     DrawRectangle((int)vx(v, t->x), (int)vy(v, t->y), (int)(3 * zoom + 0.5f),
                   (int)(t->h * zoom), nf_fade(neon, a));
@@ -210,7 +263,8 @@ static void draw_neon(const Building *b, const Tier *tiers, int nTiers,
                       (int)(tt->w * zoom), (int)nf_maxf(1.0f, 3.4f * zoom),
                       nf_fade(neon, (u8)(a * 1.25f)));
     }
-    // horizontal cap under the first setback
+    // horizontal cap under the first setback (the top tier's base edge —
+    // v6: out[] is top-down, so tiers[0] IS the top tier)
     if (nTiers > 1) {
         DrawRectangle((int)vx(v, t->x), (int)vy(v, t->y + t->h - 3.0f),
                       (int)(t->w * zoom), (int)(3 * zoom + 0.5f),
@@ -235,17 +289,53 @@ static void draw_shape_body(const Building *b, const District *d, const Tier *t,
     switch (b->shape) {
     case BSHAPE_STALK_DISC:
     case BSHAPE_STALK_RING: {
-        // thin stalk + disc / ring crown
+        // thin stalk + disc / ring crown.
+        // v6: the street-level view used to show a BLANK white slab (the
+        // disc crown lives at the tower top, off-screen). Podium collars at
+        // the base, edge shading and window bands give the lower stalk the
+        // same architectural read as the megacity facades.
         f32 stalkW = nf_maxf(3.0f, wT * 0.55f);
-        Color stalk = scenery_remap_facade((Color){ 168, 182, 196, 255 });
+        Color stalk = scenery_remap_facade((Color){ 132, 148, 166, 255 });
         DrawRectangle((int)(cx - stalkW * 0.5f), (int)yTop,
                       (int)stalkW + 1, (int)(yBase - yTop), stalk);
+        // right-edge shading (rounds the stalk)
+        DrawRectangle((int)(cx + stalkW * 0.28f), (int)yTop,
+                      (int)nf_maxf(1.0f, stalkW * 0.22f) + 1,
+                      (int)(yBase - yTop),
+                      nf_fade((Color){ 74, 88, 108, 255 }, 150));
         // stalk light strip
         f32 lt = (0.55f + 0.45f * env->windows) * dl;
         DrawRectangle((int)(cx - stalkW * 0.5f), (int)yTop,
                       (int)nf_maxf(1.0f, stalkW * 0.18f),
                       (int)(yBase - yTop),
                       nf_fade((Color){ 200, 245, 255, 255 }, (u8)(120 * lt)));
+        // window bands every ~190px (lit floors, hash-stable pattern)
+        if (zoom >= 0.5f && env->windows > 0.15f) {
+            Color wc = nf_fade((Color){ 170, 240, 255, 255 },
+                               (u8)(150 * env->windows * dl));
+            for (f32 wy2 = t->y + 120.0f; wy2 < t->y + t->h - 90.0f;
+                 wy2 += 190.0f) {
+                u32 hsh = nf_hash_u32(b->seed + (u32)(wy2 * 0.013f));
+                if (((hsh >> 3) & 3) == 0) continue;   // some dark floors
+                DrawRectangle((int)(cx - stalkW * 0.32f), (int)vy(v, wy2),
+                              (int)(stalkW * 0.64f),
+                              (int)nf_maxf(1.0f, 9.0f * zoom), wc);
+            }
+        }
+        // podium collars: stepped wider rings near the base
+        {
+            Color pod = scenery_remap_facade((Color){ 148, 164, 182, 255 });
+            for (int k = 0; k < 3; k++) {
+                f32 pw = stalkW * (1.35f + 0.45f * k);
+                f32 ph = 26.0f - k * 5.0f;
+                f32 py2 = yBase - (k + 1) * 84.0f * zoom;
+                DrawRectangle((int)(cx - pw * 0.5f), (int)py2,
+                              (int)pw + 1, (int)(ph * zoom + 1.0f), pod);
+                DrawRectangle((int)(cx - pw * 0.5f), (int)py2,
+                              (int)pw + 1, (int)nf_maxf(1.0f, 2.4f * zoom),
+                              nf_fade((Color){ 235, 248, 255, 255 }, 110));
+            }
+        }
         // skybridge stubs every ~500px
         for (f32 ly = t->y + 260.0f; ly < t->y + t->h - 160.0f; ly += 520.0f) {
             DrawRectangle((int)(cx - 90.0f * zoom), (int)vy(v, ly),
@@ -440,21 +530,44 @@ static void draw_shape_body(const Building *b, const District *d, const Tier *t,
         break;
     }
     case BSHAPE_ICE_SPIRE: {
-        // hex ice spire with a bright edge
-        Color ice = scenery_remap_facade((Color){ 198, 222, 240, 255 });
+        // v6 ICE SPIRE: hex silhouette + internal facet strips + ridge
+        // lines + a bright windward edge, so a 600px spire reads as carved
+        // ice instead of one flat white sail
+        Color ice = scenery_remap_facade((Color){ 176, 204, 228, 255 });
         Vector2 p0 = { cx - wT * 0.5f, yBase };
         Vector2 p1 = { cx - wT * 0.34f, yTop + hT * 0.10f };
         Vector2 p2 = { cx + wT * 0.34f, yTop + hT * 0.10f };
         Vector2 p3 = { cx + wT * 0.5f, yBase };
         Vector2 tip = { cx, yTop };
         DrawTriangle(p0, p1, tip, ice);
-        DrawTriangle(p1, p2, tip, nf_lerp_color(ice, BLACK, 0.18f));
-        DrawTriangle(p2, p3, tip, nf_lerp_color(ice, BLACK, 0.34f));
-        DrawTriangle(p0, p3, p2, ice);
-        // bright left edge + window dots
+        DrawTriangle(p1, p2, tip, nf_lerp_color(ice, (Color){ 20, 40, 70, 255 }, 0.34f));
+        DrawTriangle(p2, p3, tip, nf_lerp_color(ice, (Color){ 20, 40, 70, 255 }, 0.52f));
+        DrawTriangle(p0, p3, p2, nf_lerp_color(ice, (Color){ 20, 40, 70, 255 }, 0.20f));
+        // internal facets: vertical strips stepping toward the tip
+        if (zoom >= 0.45f) {
+            for (int k = -2; k <= 2; k++) {
+                if (k == 0) continue;
+                f32 fx = cx + k * wT * 0.16f;
+                f32 fxt = cx + k * wT * 0.05f;
+                DrawLineEx((Vector2){ fx, yBase - hT * 0.02f },
+                           (Vector2){ fxt, yTop + hT * 0.14f },
+                           nf_maxf(1.0f, 1.6f * zoom),
+                           nf_fade((Color){ 226, 244, 255, 255 }, 70));
+            }
+            // horizontal ridge lines every ~150px (layered ice)
+            for (f32 ry = t->y + t->h * 0.18f; ry < t->y + t->h * 0.92f;
+                 ry += 150.0f) {
+                f32 rr = (ry - t->y) / t->h;   // 0 top .. 1 base
+                f32 rw = nf_lerpf(wT * 0.10f, wT * 0.5f, rr);
+                DrawRectangle((int)(cx - rw * 0.5f), (int)vy(v, ry),
+                              (int)(rw * zoom), (int)nf_maxf(1.0f, 1.6f * zoom),
+                              nf_fade((Color){ 248, 253, 255, 255 }, 95));
+            }
+        }
+        // bright windward (left) edge + window dots
         DrawLineEx((Vector2){ p0.x, p0.y }, tip, nf_maxf(1.0f, 2.2f * zoom),
                    nf_fade((Color){ 235, 248, 255, 255 },
-                           (u8)(190 * (0.4f + 0.6f * env->windows))));
+                           (u8)(200 * (0.4f + 0.6f * env->windows))));
         if (zoom >= 0.5f && env->windows > 0.15f) {
             Color wc = nf_fade((Color){ 190, 235, 255, 255 },
                                (u8)(210 * env->windows * dl));
@@ -686,17 +799,21 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
                           (int)vy(v, tiers[t].y), (int)(4 * zoom + 0.5f),
                           (int)(tiers[t].h * zoom), nf_fade(BLACK, 90));
         }
-        // facade relief: vertical fins ...
+        // facade relief: vertical fins ... (v6: per tier, stepping in at the
+        // setbacks so a fin never hangs off a narrower upper tier)
         if (zoom >= 0.5f && b->w >= 120.0f) {
             Color finCol = nf_lerp_color(d->facade[1],
                                          (Color){ 210, 220, 235, 255 }, 0.10f);
             int fins = 1 + (int)(bhash01(b->seed, 313u) * 3.0f);
-            for (int f = 0; f < fins; f++) {
-                f32 fx = b->x + b->w * (0.18f + 0.64f * bhash01(b->seed, 414u + (u32)f * 7u));
-                DrawRectangle((int)vx(v, fx), (int)vy(v, tiers[0].y),
-                              (int)(4.0f * zoom + 0.5f),
-                              (int)(tiers[0].h * zoom),
-                              nf_fade(finCol, 120));
+            for (int t2 = 0; t2 < nTiers; t2++) {
+                for (int f = 0; f < fins; f++) {
+                    f32 fx = tiers[t2].x +
+                             tiers[t2].w * (0.18f + 0.64f * bhash01(b->seed, 414u + (u32)f * 7u));
+                    DrawRectangle((int)vx(v, fx), (int)vy(v, tiers[t2].y),
+                                  (int)(4.0f * zoom + 0.5f),
+                                  (int)(tiers[t2].h * zoom),
+                                  nf_fade(finCol, 120));
+                }
             }
             // ... and floor ledges every ~90px (a subtle horizontal rhythm)
             Color ledgeCol = nf_fade(BLACK, 70);
@@ -709,37 +826,60 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
                 }
             }
         }
-        // storefront glow: a lit shopfront band just above the street
+        // v6 setback cornices: at every setback the exposed shoulder of the
+        // wider tier below reads as a ledge (and proves the silhouette
+        // widens downward)
+        for (int t = 0; t + 1 < nTiers; t++) {
+            const Tier *upper = &tiers[t], *lower = &tiers[t + 1];
+            Color cor = nf_lerp_color(d->facade[2],
+                                      (Color){ 210, 220, 235, 255 }, 0.16f);
+            DrawRectangle((int)vx(v, lower->x), (int)vy(v, upper->y + upper->h),
+                          (int)(lower->w * zoom) + 1,
+                          (int)nf_maxf(2.0f, 6.0f * zoom) + 1,
+                          scenery_remap_facade(cor));
+        }
+        // storefront glow: a lit shopfront band just above the street.
+        // v6: vertical gradient — the old hard-edged strip read as a grey
+        // glass band sliced across every facade
         {
             f32 sfY = NF_Y_BUILD_BASE - 205.0f;
             f32 sdl = env->districtLight[b->district];
-            Color sTint = sc->windowTint.a != 0 ? sc->windowTint : d->windowTint;
-            DrawRectangle((int)vx(v, b->x + 5.0f), (int)vy(v, sfY),
-                          (int)((b->w - 10.0f) * zoom), (int)(62.0f * zoom + 0.5f),
-                          nf_fade(sTint, (u8)(34.0f * env->windows * sdl)));
+            Color sTint = sc->windowTint.a != 0
+                              ? nf_lerp_color(d->windowTint, sc->windowTint, 0.6f)
+                              : d->windowTint;
+            DrawRectangleGradientV((int)vx(v, b->x + 5.0f), (int)vy(v, sfY),
+                                   (int)((b->w - 10.0f) * zoom),
+                                   (int)(62.0f * zoom + 0.5f),
+                                   nf_fade(sTint, 0),
+                                   nf_fade(sTint, (u8)(46.0f * env->windows * sdl)));
         }
         // scenery-specific facade flavor
         if (zoom >= 0.5f) {
             if (sc->buildingStyle == SC_BUILDING_RUSTY) {
-                // foundry: vertical service pipes on the facade
+                // foundry: vertical service pipes on the facade (per tier,
+                // stepping in at the setbacks)
                 Color pipe = (Color){ 70, 46, 30, 255 };
-                for (int pf = 0; pf < 2; pf++) {
-                    f32 px = b->x + b->w * (pf ? 0.78f : 0.22f);
-                    DrawRectangle((int)vx(v, px), (int)vy(v, tiers[0].y + 8.0f),
-                                  (int)(5.0f * zoom + 0.5f),
-                                  (int)(tiers[0].h * zoom * 0.9f), pipe);
-                    DrawRectangle((int)vx(v, px - 2.0f), (int)vy(v, tiers[0].y + 30.0f),
-                                  (int)(9.0f * zoom + 0.5f), (int)(6.0f * zoom + 0.5f),
-                                  pipe);
+                for (int t = 0; t < nTiers; t++) {
+                    for (int pf = 0; pf < 2; pf++) {
+                        f32 px = tiers[t].x + tiers[t].w * (pf ? 0.78f : 0.22f);
+                        DrawRectangle((int)vx(v, px), (int)vy(v, tiers[t].y + 8.0f),
+                                      (int)(5.0f * zoom + 0.5f),
+                                      (int)(tiers[t].h * zoom * 0.9f), pipe);
+                        DrawRectangle((int)vx(v, px - 2.0f), (int)vy(v, tiers[t].y + 30.0f),
+                                      (int)(9.0f * zoom + 0.5f), (int)(6.0f * zoom + 0.5f),
+                                      pipe);
+                    }
                 }
             } else if (sc->buildingStyle == SC_BUILDING_GLASS) {
                 // orbital: horizontal glass band seams (clean, light)
-                for (int gb = 0; gb < 3; gb++) {
-                    f32 gy = tiers[0].y + tiers[0].h * (0.22f + 0.26f * gb);
-                    DrawRectangle((int)vx(v, tiers[0].x + 2.0f), (int)vy(v, gy),
-                                  (int)((tiers[0].w - 4.0f) * zoom),
-                                  (int)(2.5f * zoom + 0.5f),
-                                  (Color){ 235, 244, 250, 110 });
+                for (int t = 0; t < nTiers; t++) {
+                    for (int gb = 0; gb < 3; gb++) {
+                        f32 gy = tiers[t].y + tiers[t].h * (0.22f + 0.26f * gb);
+                        DrawRectangle((int)vx(v, tiers[t].x + 2.0f), (int)vy(v, gy),
+                                      (int)((tiers[t].w - 4.0f) * zoom),
+                                      (int)(2.5f * zoom + 0.5f),
+                                      (Color){ 235, 244, 250, 110 });
+                    }
                 }
             } else if (sc->buildingStyle == SC_BUILDING_ICE) {
                 // cryo: icicle fringe under the first setback
@@ -783,30 +923,30 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
         for (int t = 0; t < nTiers; t++) {
             draw_windows(b, &tiers[t], d, time, env, dl, zoom, v);
         }
+        // v6: everything "roof" lives on tiers[0] — the TOPMOST tier in the
+        // new top-down order (the old code indexed the bottom tier, so roof
+        // details landed mid-facade on multi-tier buildings)
         // winter snow cap on the top tier
-        if (env->winter > 0.5f && tiers[nTiers - 1].w > 20.0f) {
-            Tier *top = &tiers[nTiers - 1];
+        if (env->winter > 0.5f && tiers[0].w > 20.0f) {
+            Tier *top = &tiers[0];
             DrawRectangle((int)vx(v, top->x), (int)vy(v, top->y),
                           (int)(top->w * zoom), (int)(3.5f * zoom + 0.5f),
                           (Color){ 235, 242, 252, 205 });
         }
         if (b->hasNeon) draw_neon(b, tiers, nTiers, d, env, dl, zoom, v);
         if (sc->buildingStyle == SC_BUILDING_ICE) {
-            // ice-spire caps on every tower + permanent snow line
-            Tier *top = &tiers[nTiers - 1];
+            // v6: snow cap only — the old 70px mast spike read as a flag
+            // pole sticking out of the roof
+            Tier *top = &tiers[0];
             DrawRectangle((int)vx(v, top->x), (int)vy(v, top->y),
                           (int)(top->w * zoom), (int)(4.5f * zoom + 0.5f),
                           (Color){ 240, 247, 255, 225 });
-            f32 sxp = top->x + top->w * 0.5f;
-            DrawLineEx((Vector2){ vx(v, sxp), vy(v, top->y) },
-                       (Vector2){ vx(v, sxp), vy(v, top->y - 70.0f) }, 2.5f * zoom,
-                       (Color){ 190, 215, 240, 255 });
         }
-        draw_roof(b, &tiers[nTiers - 1], d, time, env, dl, zoom, v);
+        draw_roof(b, &tiers[0], d, time, env, dl, zoom, v);
         if (sc->buildingStyle == SC_BUILDING_RUSTY &&
             (b->seed & 7) == 0 && env->districtLight[b->district] > 0.5f) {
             // flare stack: a flickering flame on some foundry roofs
-            Tier *top = &tiers[nTiers - 1];
+            Tier *top = &tiers[0];
             f32 fx = vx(v, top->x + top->w * 0.5f);
             f32 fy = vy(v, top->y - 26.0f);
             f32 fl = 0.6f + 0.4f * sinf(time * 9.0f + (b->seed % 31));
@@ -816,7 +956,7 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
             DrawCircle((int)fx, (int)(fy - 6.0f), 5.5f * zoom * fl,
                        (Color){ 255, 90, 20, 70 });
         }
-        draw_shape_tops(b, &tiers[nTiers - 1], time, env, dl, v);
+        draw_shape_tops(b, &tiers[0], time, env, dl, v);
         draw_logo(b, w, env, dl, zoom, v);
     }
 }

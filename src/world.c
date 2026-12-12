@@ -143,7 +143,8 @@ static void gen_roads(World *w) {
             Rectangle *pad = &w->roads.pads[w->roads.padCount++];
             pad->x = rp->bx - 60.0f;
             pad->y = 0.0f;
-            pad->width = 680.0f;    // bx-60 .. bx+620 (ramp + flare room)
+            pad->width = 800.0f;    // bx-60 .. bx+740 (ramp + flare room);
+                                    // v6: wide enough for three ad kiosks
             pad->height = 1.0f;     // x-range footprint, height unused
         }
     }

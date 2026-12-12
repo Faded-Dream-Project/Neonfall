@@ -37,21 +37,33 @@ void adcopy_init(u64 seed, const u8 *corpOfDistrict, int districtCount);
 
 // Pick + consume the next line of district `d` whose message fits `maxW`
 // pixels at font size `fs` (two-line measure: the wider of brand / tagline).
+// `x` is the world-x of the panel: a line never re-serves within
+// NF_AD_SPACING world px of its previous serving (spatial dedupe — one
+// zoom-1 view can never show the same message twice).
 // Returns NULL when no line of the pool fits: the caller then SKIPS the ad
 // (nothing unreadable is ever placed; the draw-time shrink-to-fit net only
 // covers transient window/zoom sizes, not generation).
-const AdMessage *ad_next_for_px(int d, f32 maxW, f32 fs);
+const AdMessage *ad_next_for_px(int d, f32 maxW, f32 fs, f32 x);
 
 // Same, but measures only the TAGLINE (for kinds that draw logo + tagline
 // with no brand row: PRICE / STARS / MORPH / HOLO).
-const AdMessage *ad_next_line_for_px(int d, f32 maxW, f32 fs);
+const AdMessage *ad_next_line_for_px(int d, f32 maxW, f32 fs, f32 x);
 
 // Pick + consume the next line regardless of width (scrolling formats).
 const AdMessage *ad_next(int d);
 
 // Pick + consume the next stacked-banner slogan of district `d` whose longest
 // word fits `maxWordW` px at `fs` and whose word stack fits `maxStackH` px.
-const AdSlogan *ad_slogan_for_px(int d, f32 maxWordW, f32 maxStackH, f32 fs);
+const AdSlogan *ad_slogan_for_px(int d, f32 maxWordW, f32 maxStackH, f32 fs,
+                                 f32 x);
+
+// v6 per-corp pools: billboards on a district's facades may advertise OTHER
+// corps too (the owner's brand-mix rule). Same fitting/round-robin rules as
+// the district pickers, but served from the corp's own voice pool.
+const AdMessage *ad_next_corp_for_px(int corp, f32 maxW, f32 fs, f32 x);
+const AdMessage *ad_next_line_corp_for_px(int corp, f32 maxW, f32 fs, f32 x);
+const AdSlogan *ad_slogan_corp_for_px(int corp, f32 maxWordW, f32 maxStackH,
+                                      f32 fs, f32 x);
 
 // Compose the display message into buf: "BRAND // LINE" (independents carry
 // their brand inside the line already). Returns the written length.

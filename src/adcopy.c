@@ -310,6 +310,9 @@ typedef struct AdPool {
 
 static AdPool s_linePool[NF_DISTRICT_COUNT];
 static AdPool s_sloganPool[NF_DISTRICT_COUNT];
+// v6: per-corp voice pools (0..7) so facades can advertise other corps
+static AdPool s_corpLinePool[NF_AD_CORP_COUNT];
+static AdPool s_corpSloganPool[NF_AD_CORP_COUNT];
 
 // Fisher-Yates with a per-district hash stream: same seed + same district
 // map = same pools, independent of call order afterwards.
@@ -334,40 +337,33 @@ static void pool_build(AdPool *p, int district, u8 corp, const void *table,
     }
 }
 
-#define PICK_RING 14
-// ONE global ring over the line-table indices: generation walks the whole
-// world in x order, so "picked recently" means "drawn nearby" — a line
-// cannot appear three times in one zoom-1 view, even across a district
-// boundary (citywide lines live in every district pool).
-static u16 s_ring[PICK_RING];
-static int s_ringHead;
-
-static bool in_ring(int d, int idx) {
-    (void)d;
-    for (int i = 0; i < PICK_RING; i++)
-        if (s_ring[i] == (u16)idx) return true;
-    return false;
-}
-
-static void ring_push(int d, int idx) {
-    (void)d;
-    s_ring[s_ringHead] = (u16)idx;
-    s_ringHead = (s_ringHead + 1) % PICK_RING;
-}
-
-static void ring_clear(void) {
-    memset(s_ring, 0, sizeof(s_ring));
-    s_ringHead = 0;
-}
+// v6 SPATIAL DEDUPE: each table entry remembers the world-x of its last
+// serving; a pick within NF_AD_SPACING px of that x is rejected. Unlike the
+// old pick-count ring this is immune to failed picks between placements and
+// to pool wraps, and it dedupes across pools — one zoom-1 view (1920px)
+// can never show the same message twice, whichever pool served it.
+#define NF_AD_SPACING 2600.0f
+static f32 s_lineLastX[512];
+static f32 s_sloganLastX[512];
 
 void adcopy_init(u64 seed, const u8 *corpOfDistrict, int districtCount) {
-    ring_clear();
+    for (int i = 0; i < 512; i++) {   // -1e9 = "never served yet"
+        s_lineLastX[i] = -1000000.0f;
+        s_sloganLastX[i] = -1000000.0f;
+    }
     for (int d = 0; d < districtCount && d < NF_DISTRICT_COUNT; d++) {
         u8 corp = corpOfDistrict[d] < NF_AD_CORP_COUNT ? corpOfDistrict[d] : 0;
         pool_build(&s_linePool[d], d, corp, MESSAGES, MSG_COUNT,
                    (int)sizeof(AdMessage), seed);
         pool_build(&s_sloganPool[d], d, corp, SLOGANS, SLOGAN_COUNT,
                    (int)sizeof(AdSlogan), seed + 0x5109ULL);
+    }
+    // v6: one pool per corp VOICE (corp lines + citywide independents)
+    for (int c = 0; c < NF_AD_CORP_COUNT; c++) {
+        pool_build(&s_corpLinePool[c], 100 + c, (u8)c, MESSAGES, MSG_COUNT,
+                   (int)sizeof(AdMessage), seed + 0xC0DEC0U);
+        pool_build(&s_corpSloganPool[c], 200 + c, (u8)c, SLOGANS, SLOGAN_COUNT,
+                   (int)sizeof(AdSlogan), seed + 0xC0DEC0U + 0x5109ULL);
     }
     // districts beyond the map (if any) fall back to pool 0's corp
     for (int d = districtCount; d < NF_DISTRICT_COUNT; d++) {
@@ -425,39 +421,52 @@ static f32 msg_width(const AdMessage *m, f32 fs, bool taglineOnly) {
 
 // core picker: scan the pool round-robin for the first fitting entry
 // (non-fitting entries are skipped without being consumed, so narrow panels
-// never burn the pool). The last PICK_RING picks of a district are excluded
-// — generation is x-ordered, so "recent" means "nearby": within one zoom-1
-// view (~20 picks) a line can appear at most twice.
+// never burn the pool). Entries served within NF_AD_SPACING px of the panel
+// are excluded — spatial dedupe, see the block above.
 static int s_skips = 0;   // diagnostics: panels skipped because no line fit
 
-
-static const AdMessage *pick_line(int d, f32 maxW, f32 fs, bool taglineOnly) {
-    if (d < 0 || d >= NF_DISTRICT_COUNT) d = 0;
-    AdPool *p = &s_linePool[d];
+// One pick over a pool with spatial dedupe. taglineOnly measures just the
+// tagline (logo + tagline formats). `x` = the panel's world-x.
+static const AdMessage *pick_line(AdPool *p, f32 maxW, f32 fs, bool taglineOnly,
+                                  f32 x) {
     if (p->count == 0) return &MESSAGES[0];
     for (int try = 0; try < p->count; try++) {
         int idx = (p->cursor + try) % p->count;
-        if (in_ring(d, idx)) continue;
-        const AdMessage *m = &MESSAGES[p->order[idx]];
+        int tidx = p->order[idx];
+        if (x - s_lineLastX[tidx] < NF_AD_SPACING) continue;
+        const AdMessage *m = &MESSAGES[tidx];
         if (msg_width(m, fs, taglineOnly) <= maxW) {
-            ring_push(d, idx);
+            s_lineLastX[tidx] = x;
             p->cursor = (idx + 1) % p->count;   // consume (round-robin)
             return m;
         }
     }
-    // every fitting line was served within the last PICK_RING picks: skip
-    // the panel rather than show a third copy of a message in one view
+    // every fitting line of the pool was served within NF_AD_SPACING px:
+    // skip the panel rather than show a third copy in one view
     s_skips++;
     return NULL;
 }
 
-const AdMessage *ad_next_for_px(int d, f32 maxW, f32 fs) {
-    return pick_line(d, maxW, fs, false);
+const AdMessage *ad_next_for_px(int d, f32 maxW, f32 fs, f32 x) {
+    if (d < 0 || d >= NF_DISTRICT_COUNT) d = 0;
+    return pick_line(&s_linePool[d], maxW, fs, false, x);
 }
 
 // tagline-only variant for kinds that show logo + tagline (no brand row)
-const AdMessage *ad_next_line_for_px(int d, f32 maxW, f32 fs) {
-    return pick_line(d, maxW, fs, true);
+const AdMessage *ad_next_line_for_px(int d, f32 maxW, f32 fs, f32 x) {
+    if (d < 0 || d >= NF_DISTRICT_COUNT) d = 0;
+    return pick_line(&s_linePool[d], maxW, fs, true, x);
+}
+
+// v6: same pickers over a corp voice pool (facades advertising other corps)
+const AdMessage *ad_next_corp_for_px(int corp, f32 maxW, f32 fs, f32 x) {
+    if (corp < 0 || corp >= NF_AD_CORP_COUNT) corp = 0;
+    return pick_line(&s_corpLinePool[corp], maxW, fs, false, x);
+}
+
+const AdMessage *ad_next_line_corp_for_px(int corp, f32 maxW, f32 fs, f32 x) {
+    if (corp < 0 || corp >= NF_AD_CORP_COUNT) corp = 0;
+    return pick_line(&s_corpLinePool[corp], maxW, fs, true, x);
 }
 
 const AdMessage *ad_next(int d) {
@@ -500,26 +509,39 @@ static int slogan_words(const AdSlogan *s) {
     return n;
 }
 
-const AdSlogan *ad_slogan_for_px(int d, f32 maxWordW, f32 maxStackH, f32 fs) {
-    if (d < 0 || d >= NF_DISTRICT_COUNT) d = 0;
-    AdPool *p = &s_sloganPool[d];
+// core slogan picker: scan the pool round-robin for the first fitting entry
+static const AdSlogan *slogan_pick(AdPool *p, f32 maxWordW, f32 maxStackH,
+                                   f32 fs, f32 x) {
     if (p->count == 0) return &SLOGANS[0];
     for (int try = 0; try < p->count; try++) {
         int idx = (p->cursor + try) % p->count;
-        if (in_ring(d, 1000 + idx)) continue;   // slogans share the ring
-        const AdSlogan *sl = &SLOGANS[p->order[idx]];
+        int tidx = p->order[idx];
+        if (x - s_sloganLastX[tidx] < NF_AD_SPACING) continue;
+        const AdSlogan *sl = &SLOGANS[tidx];
         int words = slogan_words(sl);
         if (strlen(sl->words) < 12) continue;   // 12+ char rule, belt & braces
         if (slogan_word_w(sl, fs) <= maxWordW &&
             (f32)words * fs * 1.18f <= maxStackH) {
-            ring_push(d, 1000 + idx);
+            s_sloganLastX[tidx] = x;
             p->cursor = (idx + 1) % p->count;
             return sl;
         }
     }
-    // nothing fits (or everything fitting was served nearby): skip the panel
+    // every fitting slogan was served within NF_AD_SPACING px: skip
     s_skips++;
     return NULL;
+}
+
+const AdSlogan *ad_slogan_for_px(int d, f32 maxWordW, f32 maxStackH, f32 fs,
+                                 f32 x) {
+    if (d < 0 || d >= NF_DISTRICT_COUNT) d = 0;
+    return slogan_pick(&s_sloganPool[d], maxWordW, maxStackH, fs, x);
+}
+
+const AdSlogan *ad_slogan_corp_for_px(int corp, f32 maxWordW, f32 maxStackH,
+                                      f32 fs, f32 x) {
+    if (corp < 0 || corp >= NF_AD_CORP_COUNT) corp = 0;
+    return slogan_pick(&s_corpSloganPool[corp], maxWordW, maxStackH, fs, x);
 }
 
 int adcopy_fallback_count(void) { return s_skips; }
