@@ -155,6 +155,8 @@ void people_update(People *p, const World *w, const CameraState *cam,
 // Drawing: pixel-art people (head/torso/legs), 2-frame walk cycle.
 void people_draw(const People *p, const World *w, const CameraState *cam,
                  int screenW, int screenH, f32 time, f32 light) {
+    nf_globj_object(0);   // v9: never inherit another section's tag
+
     (void)w;
     typedef struct { Vector2 origin; f32 zoom; } View;
     View v = { { screenW * 0.5f - cam->x * cam->zoom,
@@ -170,6 +172,7 @@ void people_draw(const People *p, const World *w, const CameraState *cam,
         if (q->x < vis.x - 20.0f || q->x > vis.x + vis.w + 20.0f) continue;
         nf_stats_add(NF_ST_PEOPLE, 1);
 
+        nf_globj_object(nf_dbg_id('F', (u32)i));   // v9 draw-level tag
         f32 sx = v.origin.x + q->x * z;
         f32 sy = v.origin.y + q->y * z;             // ground line
         f32 h = q->h * z;

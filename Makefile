@@ -20,6 +20,10 @@ SRC      = $(wildcard src/*.c)
 OBJ      = $(SRC:.c=.o)
 
 CFLAGS  += -std=c11 -Wall -Wextra -O2
+# v10: track header dependencies so stale objects can never hide a compile
+# error (the old rule rebuilt every object on ANY header change, which made
+# full rebuilds slow AND let stale objects mask a broken call site)
+CFLAGS  += -MMD -MP
 
 # Draw-call instrumentation: every raylib draw API call Neonfall makes is
 # routed through glcount.c wrappers that count calls + estimated primitives
@@ -67,9 +71,12 @@ $(BIN): $(OBJ) $(RAYLIB_LIB)
 	$(CC) -o $@ $(OBJ) $(RAYLIB_LIBS) $(LDFLAGS)
 
 # order-only prereq: with the bundled raylib, objects must not compile before
-# the clone/build produced .deps/raylib/src/raylib.h
-%.o: %.c $(wildcard src/*.h) | $(RAYLIB_LIB)
+# the clone/build produced .deps/raylib/src/raylib.h. Header deps come from
+# the compiler-generated .d files (-MMD -MP), included below.
+%.o: %.c | $(RAYLIB_LIB)
 	$(CC) $(CFLAGS) $(RAYLIB_CFLAGS) -c $< -o $@
+
+-include $(OBJ:.o=.d)
 
 # --- automatic raylib fetch + static build -----------------------------------
 ifneq ($(RAYLIB_LIB),)

@@ -203,11 +203,12 @@ static void draw_celestial(const SkyParams *p, const CameraState *cam,
     // zoom, caught by --selftest-zoom)
     f32 sx = (f32)screenW * p->planetU - fmodf(cam->x * 0.004f, span);
     if (sx < -200.0f) sx += span;
-    {   // v8 zoom registry: the celestial body is a sky object too
+    {   // v8 zoom registry + v9 draw-level tag: the celestial body
         Rectangle cr;
         if (nf_dbg_active() &&
             sky_celestial_rect(cam, screenW, screenH, &cr))
             nf_dbg_rec(nf_dbg_id('S', 0), cr.x, cr.y, cr.width);
+        nf_globj_object(nf_dbg_id('S', 0));
     }
     if (sx > (f32)screenW + 200.0f) sx -= span;
     f32 sy = (f32)screenH * p->planetV;
@@ -282,6 +283,8 @@ static void draw_celestial(const SkyParams *p, const CameraState *cam,
         nf_stats_add(NF_ST_SKY, 12);
     }
     (void)time;
+    nf_globj_object(0);   // v9: following sky elements tag themselves
+
 }
 
 static void draw_satellites(int screenW, int screenH, f32 night, f32 time) {

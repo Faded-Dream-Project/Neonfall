@@ -503,7 +503,7 @@ void hud_draw(Hud *h, App *app) {
     nf_text_push_container(tc, false);   // v5 audit scope
     nf_text(dtxt, tc.x + 34.0f * ui, tc.y + 6.0f * ui, 14.0f * ui, HUD_MAG);
     nf_text_pop_container();
-    corps_draw_logo(d->corpIndex, tc.x + 16.0f * ui, tc.y + 13.0f * ui, 14, c->primary, 1.0f);
+    corps_draw_logo(d->corpIndex, tc.x + 16.0f * ui, tc.y + 13.0f * ui, 14, c->primary, 1.0f, 1.0f);
 
     // ---- bottom: news ticker + minimap ---------------------------------------
     Rectangle tick = hud_rect_ticker(app);

@@ -1,0 +1,45 @@
+name: build
+
+# v10: every push builds on ubuntu-latest and in a debian container, runs
+# `make` and `make check` (the CI-style test suite, under xvfb for the GL
+# context). A clean-clone build must pass before anything else merges.
+on: [push, pull_request]
+
+jobs:
+  ubuntu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dev packages (the README list)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git cmake \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libxinerama-dev libgl-dev libglx-dev libglu1-mesa-dev \
+            mesa-common-dev libasound2-dev xvfb x11-utils
+      - name: make
+        run: |
+          rm -rf .deps
+          make 2>&1 | tee build.log
+      - name: make check
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" make check
+
+  debian:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:bookworm
+    steps:
+      - name: Install git + dev packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git build-essential cmake \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libxinerama-dev libgl-dev libglx-dev libglu1-mesa-dev \
+            mesa-common-dev libasound2-dev xvfb x11-utils ca-certificates
+      - uses: actions/checkout@v4
+      - name: make
+        run: |
+          rm -rf .deps
+          make 2>&1 | tee build.log
+      - name: make check
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" make check
