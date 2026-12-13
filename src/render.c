@@ -21,6 +21,115 @@
 #include "raylib.h"
 
 // ---------------------------------------------------------------------------
+// v8 GROUND DETAIL TILES: the v7 haze bank under each parallax layer was
+// one flat gradient rect — the owner read it as a featureless purple field
+// (orbital_6). Each layer now has a cached 1024x230 tile holding the far
+// ground plane, mist streaks, low building silhouettes and sparse ground
+// lights, tinted per scenery. Built once per scenery into a RenderTexture
+// and tiled along the layer's ground line (parallax-anchored: the pattern
+// scrolls with the layer, not with the screen).
+typedef struct GroundTile {
+    RenderTexture2D rt;
+    int scenery;            // -1 = not built yet
+} GroundTile;
+static GroundTile G_TILES[3];   // skyline / distant / mid
+
+static void ground_tile_build(int li, Color base, Color mist, Color stub,
+                              Color lightCol) {
+    GroundTile *gt = &G_TILES[li];
+    if (gt->rt.texture.id != 0) UnloadRenderTexture(gt->rt);
+    gt->rt = LoadRenderTexture(1024, 230);
+    BeginTextureMode(gt->rt);
+    ClearBackground(BLANK);
+    // far ground plane (top edge = the layer's ground line): fades down —
+    // the per-frame gradient under it continues into the street haze
+    for (int y = 0; y < 120; y++) {
+        u8 a = (u8)nf_clampf(232.0f - y * 0.85f, 40.0f, 232.0f);
+        DrawRectangle(0, 110 + y, 1024, 1, (Color){ base.r, base.g, base.b, a });
+    }
+    // low buildings / structures standing on the plane, deterministic layout
+    u32 h = 0x9E3779B9u ^ (u32)(li * 2654435761u);
+    f32 x = 8.0f;
+    while (x < 1000.0f) {
+        h = h * 747796405u + 2891336453u;
+        f32 w = 18.0f + (f32)((h >> 13) & 31) + (f32)((h >> 17) & 15);
+        f32 bh = 14.0f + (f32)((h >> 21) & 31);
+        DrawRectangle((int)x, (int)(110.0f - bh), (int)w, (int)bh,
+                      (Color){ stub.r, stub.g, stub.b, 235 });
+        h = h * 747796405u + 2891336453u;
+        if ((h >> 5) & 3) {   // a couple of window dots on some stubs
+            DrawRectangle((int)(x + w * 0.3f), (int)(110.0f - bh + 5.0f), 2, 2,
+                          (Color){ lightCol.r, lightCol.g, lightCol.b, 170 });
+        }
+        x += w + 10.0f + (f32)((h >> 9) & 31);
+    }
+    // mist streaks across the band
+    for (int k = 0; k < 9; k++) {
+        h = h * 747796405u + 2891336453u;
+        f32 sy = 48.0f + (f32)((h >> 11) & 63) * 1.2f;
+        f32 sh = 4.0f + (f32)((h >> 15) & 7) * 1.7f;
+        f32 sx = (f32)((h >> 19) & 255);
+        f32 sw2 = 240.0f + (f32)((h >> 23) & 255) * 3.0f;
+        u8 a = (u8)(30 + ((h >> 3) & 31));
+        DrawRectangle((int)sx, (int)sy, (int)sw2, (int)sh,
+                      (Color){ mist.r, mist.g, mist.b, a });
+        if (sx + sw2 > 1024.0f)   // wrap the streak so tiling stays seamless
+            DrawRectangle(0, (int)sy, (int)(sx + sw2 - 1024.0f), (int)sh,
+                          (Color){ mist.r, mist.g, mist.b, a });
+    }
+    // sparse ground lights on the plane
+    for (int k = 0; k < 12; k++) {
+        h = h * 747796405u + 2891336453u;
+        f32 lx = (f32)((h >> 7) & 1023);
+        f32 ly = 118.0f + (f32)((h >> 13) & 15);
+        u8 a = (u8)(140 + ((h >> 17) & 63));
+        DrawRectangle((int)lx, (int)ly, 3, 2,
+                      (Color){ lightCol.r, lightCol.g, lightCol.b, a });
+        DrawRectangle((int)lx - 1, (int)ly, 5, 1,
+                      (Color){ lightCol.r, lightCol.g, lightCol.b,
+                               (u8)(a / 3) });
+    }
+    EndTextureMode();
+    gt->scenery = scenery_current();
+}
+
+static void ground_tile_draw(int li, f32 gy, f32 zoom, Vector2 origin,
+                             f32 fadeA, int screenW) {
+    GroundTile *gt = &G_TILES[li];
+    if (gt->scenery != scenery_current() || gt->rt.texture.id == 0) return;
+    f32 tw = 1024.0f * zoom;
+    f32 th = 230.0f * zoom;
+    f32 tox = fmodf(origin.x, tw);
+    if (tox > 0.0f) tox -= tw;
+    Rectangle src = { 0, 0, 1024, 230 };
+    for (f32 tx = tox; tx < (f32)screenW; tx += tw) {
+        if (tx + tw < 0.0f) continue;
+        Rectangle dst = { tx, gy - 110.0f * zoom, tw, th };
+        DrawTexturePro(gt->rt.texture, src, dst, (Vector2){ 0, 0 }, 0.0f,
+                       (Color){ 255, 255, 255, (u8)fadeA });
+    }
+}
+
+// per-scenery ground palette: plane / mist / stubs / ground lights
+static void ground_palette(int scenery, int li, Color layerCol,
+                           Color *base, Color *mist, Color *stub,
+                           Color *lightCol) {
+    // light color per scenery: megacity warm sodium, orbital cool white,
+    // foundry ember, cryo pale cyan, harbor teal
+    switch (scenery) {
+    case 0: *lightCol = (Color){ 255, 196, 120, 255 }; break;
+    case 1: *lightCol = (Color){ 190, 225, 255, 255 }; break;
+    case 2: *lightCol = (Color){ 255, 150, 80, 255 }; break;
+    case 3: *lightCol = (Color){ 170, 235, 240, 255 }; break;
+    default: *lightCol = (Color){ 140, 235, 200, 255 }; break;
+    }
+    *base = nf_lerp_color(layerCol, BLACK, 0.25f);
+    *mist = nf_lerp_color(layerCol, WHITE, 0.30f);
+    *stub = nf_lerp_color(layerCol, BLACK, 0.42f);
+    (void)li;
+}
+
+// ---------------------------------------------------------------------------
 // A parallax silhouette layer (binary-search culled).
 static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env *env,
                            int screenW, int screenH, bool detailed, f32 time) {
@@ -231,9 +340,22 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
         f32 bankH = (f32)screenH * (0.30f + 0.34f * (1.0f - l->parallax));
         Color c0 = nf_lerp_color(layerCol, env->sky[2],
                                  nf_clampf(haze + 0.22f, 0.0f, 0.85f));
-        u8 topA = (u8)nf_clampf(200.0f * (0.60f + 0.40f * env->fog), 0.0f, 235.0f);
+        // v8: the flat slab becomes a base gradient at reduced strength —
+        // the ground detail tile above it carries the depth
+        u8 topA = (u8)nf_clampf(130.0f * (0.60f + 0.40f * env->fog), 0.0f, 200.0f);
         DrawRectangleGradientV(0, (int)gy, screenW, (int)bankH + 1,
                                nf_fade(c0, topA), nf_fade(c0, 0));
+        // tiled ground detail: plane + mist streaks + low silhouettes +
+        // ground lights, anchored to the layer's world x (parallax)
+        int li = l->parallax < 0.2f ? 0 : (l->parallax < 0.4f ? 1 : 2);
+        Color base, mist, stub, lightCol;
+        ground_palette(scenery_current(), li, layerCol, &base, &mist, &stub,
+                       &lightCol);
+        if (G_TILES[li].scenery != scenery_current() ||
+            G_TILES[li].rt.texture.id == 0)
+            ground_tile_build(li, base, mist, stub, lightCol);
+        f32 nightFade = nf_clampf(env->windows * 0.6f + 0.4f, 0.0f, 1.0f);
+        ground_tile_draw(li, gy, zoom, origin, 235.0f * nightFade, screenW);
         nf_stats_add(NF_ST_SIL, 1);
     }
 }
