@@ -16,6 +16,8 @@
 #include "buildings.h"
 #include "traffic.h"
 #include "stats.h"
+#include "settings.h"
+#include "menu.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,6 +83,77 @@ void app_switch_scenery(App *app, int idx) {
 }
 
 // ---------------------------------------------------------------------------
+// --selftest-settings: INI round-trip, corrupt-file fallback, defaults
+// reset, apply-once semantics. Pure CPU (settings_apply skips the window
+// parts when no window exists).
+static int selftest_settings(void) {
+    int fails = 0;
+    char backup[1024];
+    snprintf(backup, sizeof(backup), "%s.v10test-backup", settings_path());
+    remove(backup);
+    rename(settings_path(), backup);   // preserve the user's real settings
+
+    Settings orig;
+    settings_defaults(&orig);
+
+    // 1. save -> load round-trip
+    g_settings = orig;
+    g_settings.fpsLimitIdx = 4;        // 144
+    g_settings.carDensity = 42;
+    g_settings.glow = false;
+    settings_save();
+    settings_load();   // writes the parsed file into g_settings
+    if (g_settings.fpsLimitIdx != 4 || g_settings.carDensity != 42 ||
+        g_settings.glow) {
+        printf("FAIL settings: save/load round-trip differs (fps %d cars %d "
+               "glow %d, want 4/42/0)\n", g_settings.fpsLimitIdx,
+               g_settings.carDensity, g_settings.glow);
+        fails++;
+    }
+
+    // 2. corrupt file -> defaults
+    FILE *f = fopen(settings_path(), "w");
+    if (f) {
+        fputs("this is not an ini \x7f garbage === @@@ \n", f);
+        fclose(f);
+    }
+    settings_load();
+    if (g_settings.fpsLimitIdx != orig.fpsLimitIdx ||
+        g_settings.carDensity != orig.carDensity || !g_settings.glow) {
+        printf("FAIL settings: corrupt file did not fall back to defaults\n");
+        fails++;
+    }
+
+    // 3. defaults reset + apply-once
+    App tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    settings_reset_defaults(&tmp);
+    tmp.env.glowOn = true;
+    g_settings.glow = false;
+    settings_apply(&tmp);
+    settings_apply(&tmp);              // must not TOGGLE: apply is idempotent
+    if (tmp.env.glowOn != false) {
+        printf("FAIL settings: apply is not idempotent (glow %d)\n",
+               tmp.env.glowOn);
+        fails++;
+    }
+
+    // 4. missing file -> defaults
+    remove(settings_path());
+    settings_load();
+    if (g_settings.fpsLimitIdx != orig.fpsLimitIdx ||
+        g_settings.carDensity != orig.carDensity || !g_settings.glow) {
+        printf("FAIL settings: missing file did not yield defaults\n");
+        fails++;
+    }
+
+    rename(backup, settings_path());   // restore the user's settings
+    printf("selftest-settings: %s — INI round-trip, corrupt/missing-file "
+           "fallback, defaults reset, idempotent apply\n",
+           fails == 0 ? "PASS" : "FAILED");
+    return fails == 0 ? 0 : 1;
+}
+
 // --selftest-world: headless world validation. Road-first guarantee:
 //  * no building rectangle may intersect the street strip or any
 //    street-level ramp landing pad
@@ -1424,6 +1497,10 @@ static void parse_args(App *app, int argc, char **argv, bool *randomSeed,
             *diffOnly = true;
         } else if (strcmp(argv[i], "--selftest-zoom") == 0) {
             *zoomOnly = true;
+        } else if (strcmp(argv[i], "--selftest-settings") == 0) {
+            exit(selftest_settings());
+        } else if (strcmp(argv[i], "--selftest-mouse-settings") == 0) {
+            app->mouseSettingsTest = true;
         } else if (strcmp(argv[i], "--selftest-shots") == 0 && i + 1 < argc) {
             snprintf(app->shotsDir, sizeof(app->shotsDir), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--selftest-budget") == 0) {
@@ -1482,6 +1559,8 @@ int main(int argc, char **argv) {
     SetWindowState(FLAG_WINDOW_RESIZABLE);
     SetExitKey(KEY_NULL);   // ESC opens the pause menu instead (raylib default: quit)
     SetTargetFPS(NF_TARGET_FPS);
+    settings_load();      // v10: user settings (INI), then apply live
+    settings_apply(&app);
     HideCursor();
     if (!nf_font_init()) return 1;   // embedded cyberpunk font everywhere
 
@@ -1618,6 +1697,64 @@ int main(int argc, char **argv) {
             env_update(&app.env, &app.world, &app.cam, app.screenW, app.screenH, app.dt, app.time);
             cam_update(&app.cam, app.screenW, app.screenH, app.dt);
         }
+        // --selftest-mouse-settings: drive the REAL pointer path (the same
+        // menu_pointer code a real click runs) with synthesized coordinates,
+        // then verify live apply + INI persistence.
+        if (app.mouseSettingsTest) {
+            static int mst = 0;
+            mst++;
+            if (mst == 3) menu_open();
+            if (mst == 6) menu_test_select(0, 3);   // DISPLAY > FPS LIMIT
+            if (mst == 7) TakeScreenshot("/tmp/v10_menu_open.png");   // rig: visual record
+            if (mst == 8) {                          // rects registered by the
+                int pre = g_settings.fpsLimitIdx;    // frame-6 draw pass
+                for (int r = 0; r < menu_test_rect_count(); r++) {
+                    if (menu_test_rect_item(r) == 3 &&
+                        menu_test_rect_item(r + 1) == 3) {
+                        Rectangle rc = menu_test_rect(r + 1);   // next button
+                        menu_test_click(&app, (Vector2){ rc.x + rc.width * 0.5f,
+                                                         rc.y + rc.height * 0.5f });
+                        break;
+                    }
+                }
+                if (g_settings.fpsLimitIdx == pre) {
+                    printf("FAIL mouse-settings: FPS LIMIT click did not "
+                           "change the value\n");
+                    app.quit = true;
+                }
+            }
+            if (mst == 11) menu_test_select(1, 1);  // QUALITY > GLOW
+            if (mst == 13) {
+                bool preGlow = g_settings.glow;
+                for (int r = 0; r < menu_test_rect_count(); r++) {
+                    if (menu_test_rect_item(r) == 1) {
+                        Rectangle rc = menu_test_rect(r);
+                        menu_test_click(&app, (Vector2){ rc.x + rc.width * 0.5f,
+                                                         rc.y + rc.height * 0.5f });
+                        break;
+                    }
+                }
+                if (g_settings.glow == preGlow) {
+                    printf("FAIL mouse-settings: GLOW click did not toggle\n");
+                    app.quit = true;
+                }
+                // persistence after "restart": reload from the INI
+                settings_save();
+                settings_load();
+                if (g_settings.glow != app.env.glowOn) {
+                    printf("FAIL mouse-settings: persisted glow %d vs live "
+                           "%d\n", g_settings.glow, app.env.glowOn);
+                    app.quit = true;
+                }
+                printf("selftest-mouse-settings: %s — menu opens, FPS-limit "
+                       "click applies, GLOW click toggles, INI persists\n",
+                       app.quit ? "FAILED" : "PASS");
+                settings_reset_defaults(&app);
+                app.quit = true;
+            }
+        }
+        menu_update(&app);   // v10: settings screen (before the HUD so the
+                             // HUD's ESC handler skips while the menu is open)
         hud_update(&app.hud, &app);
         app.hud.bootT += app.dt;
 
@@ -1636,6 +1773,7 @@ int main(int argc, char **argv) {
         ClearBackground(BLACK);
         render_world(&app);
         hud_draw(&app.hud, &app);
+        menu_draw(&app);
         cursor_draw(&app.cursor, app.uiTime, scrollDir);
         EndDrawing();
 

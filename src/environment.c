@@ -8,6 +8,7 @@
 // continuously. The CRT post pass and the neon-glow toggle live here too.
 // ---------------------------------------------------------------------------
 #include "environment.h"
+#include "settings.h"
 #include "scenery.h"
 
 #include "raylib.h"
@@ -298,7 +299,10 @@ static void update_blackout(Env *e, f32 dt, f32 time) {
 
 static void update_particles(Env *e, int screenW, int screenH, f32 dt, f32 time) {
     // rain
-    e->rainN = (int)(e->rain * NF_RAIN_PARTICLES_MAX);
+    // v10: weather intensity + particle density from settings
+    f32 wxMul = nf_st_wx_intensity();
+    f32 partMul = nf_st_particles();
+    e->rainN = (int)(e->rain * wxMul * partMul * NF_RAIN_PARTICLES_MAX);
     if (e->rainN > NF_RAIN_PARTICLES_MAX) e->rainN = NF_RAIN_PARTICLES_MAX;
     if (e->rainN > 0 && e->rainP[0].x == 0.0f && e->rainP[0].y == 0.0f) {
         for (int i = 0; i < NF_RAIN_PARTICLES_MAX; i++) {
@@ -357,7 +361,9 @@ void env_update(Env *e, const World *w, const CameraState *cam, int screenW, int
     (void)w; (void)cam;
     // auto-cycle the clock
     if (e->autoCycle) {
-        e->todPhase += dt / NF_TOD_CYCLE_SECONDS;
+        // v10: TOD cycle speed from settings (0 = frozen auto cycle)
+        f32 todSpd = nf_st_tod_speed();
+        if (todSpd > 0.0f) e->todPhase += dt * todSpd / NF_TOD_CYCLE_SECONDS;
         if (e->todPhase >= 1.0f) e->todPhase -= 1.0f;
         e->todClock = e->todPhase * 24.0f;
     }

@@ -14,6 +14,12 @@ struct App;
 // Rects of the HUD panels that can hide world content. The renderer fades
 // out ads under them and --selftest-layout asserts against them, so this
 // must stay in sync with what hud_draw actually paints.
+#define HUD_MAG    ((Color){ 255, 60, 180, 255 })
+
+// HUD scale factor: the whole HUD scales with the window height (ui = H/720)
+// multiplied by the user's HUD scale setting.
+float hud_ui(const struct App *app);
+
 int hud_panel_rects(const struct App *app, Rectangle *out, int max);
 
 typedef enum {
@@ -26,7 +32,7 @@ typedef enum {
     HUD_ACT_GLOW, HUD_ACT_CRT, HUD_ACT_FPS, HUD_ACT_BLACKOUT,
     HUD_ACT_SCENERY0, HUD_ACT_SCENERY1, HUD_ACT_SCENERY2,
     HUD_ACT_SCENERY3, HUD_ACT_SCENERY4,
-    HUD_ACT_PAUSE_RESUME, HUD_ACT_QUIT,
+    HUD_ACT_PAUSE_RESUME, HUD_ACT_SETTINGS, HUD_ACT_QUIT,
 } HudAction;
 
 typedef struct Hud {

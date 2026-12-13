@@ -19,6 +19,8 @@
 #include "scenery.h"
 #include "font.h"
 #include "stats.h"
+#include "settings.h"
+#include "menu.h"
 #include "raylib.h"
 
 #include <stdio.h>
@@ -96,6 +98,7 @@ static void apply_action(Hud *h, App *app, int act) {
         app_switch_scenery(app, act - HUD_ACT_SCENERY0);  // regenerates
         break;
     case HUD_ACT_PAUSE_RESUME: h->paused = false; break;
+    case HUD_ACT_SETTINGS:     menu_open(); break;
     case HUD_ACT_QUIT:       app->quit = true; break;
     default: break;
     }
@@ -109,7 +112,7 @@ void hud_update(Hud *h, App *app) {
     // identical for a static layout, and always current after any resize
     // because btnCount is reset each draw.
 
-    if (IsKeyPressed(KEY_ESCAPE)) {
+    if (IsKeyPressed(KEY_ESCAPE) && !menu_is_open()) {
         h->paused = !h->paused;
         h->mapDragging = false;
     }
@@ -166,8 +169,8 @@ void hud_update(Hud *h, App *app) {
 // ---------------------------------------------------------------------------
 // Panel geometry (single source of truth: hud_draw paints these and
 // hud_panel_rects exports them so the renderer can fade out ads below).
-static float hud_ui(const App *app) {
-    return nf_clampf((f32)app->screenH / 720.0f, 0.75f, 2.0f);
+float hud_ui(const App *app) {
+    return nf_clampf((f32)app->screenH / 720.0f, 0.75f, 2.0f) * nf_st_hud_scale();
 }
 
 static Rectangle hud_rect_topleft(const App *app) {
@@ -362,9 +365,19 @@ void hud_draw(Hud *h, App *app) {
                            nf_fade(HUD_CYAN, 200));
         add_button(h, rb, HUD_ACT_PAUSE_RESUME);
 
+        const char *sl = "SETTINGS";
+        f32 sw2 = nf_text_size(sl, 18.0f * ui).x + 40.0f * ui;
+        Rectangle sb = { pr.x + (pr.width - sw2) * 0.5f, rb.y + 50.0f * ui, sw2, 40.0f * ui };
+        nf_text(sl, sb.x + (sb.width - nf_text_size(sl, 18.0f * ui).x) * 0.5f,
+                sb.y + 12.0f * ui, 18.0f * ui, HUD_TEXT);
+        DrawRectangle((int)sb.x, (int)sb.y, (int)sb.width, (int)sb.height, HUD_PANEL);
+        DrawRectangleLines((int)sb.x, (int)sb.y, (int)sb.width, (int)sb.height,
+                           nf_fade(HUD_CYAN, 200));
+        add_button(h, sb, HUD_ACT_SETTINGS);
+
         const char *ql = "QUIT";
         f32 qw = nf_text_size(ql, 18.0f * ui).x + 40.0f * ui;
-        Rectangle qb = { pr.x + (pr.width - qw) * 0.5f, rb.y + 50.0f * ui, qw, 40.0f * ui };
+        Rectangle qb = { pr.x + (pr.width - qw) * 0.5f, rb.y + 105.0f * ui, qw, 40.0f * ui };
         nf_text(ql, qb.x + (qb.width - nf_text_size(ql, 18.0f * ui).x) * 0.5f,
                 qb.y + 12.0f * ui, 18.0f * ui, HUD_TEXT);
         DrawRectangle((int)qb.x, (int)qb.y, (int)qb.width, (int)qb.height, HUD_PANEL);
@@ -507,11 +520,13 @@ void hud_draw(Hud *h, App *app) {
 
     // ---- bottom: news ticker + minimap ---------------------------------------
     Rectangle tick = hud_rect_ticker(app);
+    if (!g_settings.showTicker) tick.height = 0.0f;   // v10: HUD element toggles
     DrawRectangle((int)tick.x, (int)tick.y, (int)tick.width, (int)tick.height, HUD_PANEL);
     nf_text("NEWS", tick.x + 4.0f * ui, tick.y + 4.0f * ui, 11.0f * ui, HUD_MAG);
     const char *head = app->bills->headline;
     f32 hw = nf_text_size(head, 11.0f * ui).x;
-    f32 off = fmodf(app->uiTime * 60.0f, hw + tick.width - 60.0f * ui);
+    f32 off = fmodf(app->uiTime * 60.0f * nf_st_ticker_speed(),
+                    hw + tick.width - 60.0f * ui);
     BeginScissorMode((int)(tick.x + 40.0f * ui), (int)tick.y,
                      (int)(tick.width - 44.0f * ui), (int)tick.height);
     nf_text_push_container(tick, true);   // scrolling: width-exempt by design

@@ -13,6 +13,7 @@
 // no jerky steps; velocities are in world pixels per second.
 // ---------------------------------------------------------------------------
 #include "camera.h"
+#include "settings.h"
 
 #include "raylib.h"
 
@@ -20,7 +21,8 @@
 static void edge_scroll_target(f32 *tx, f32 *ty) {
     Vector2 m = GetMousePosition();
     f32 sw = (f32)GetScreenWidth(), sh = (f32)GetScreenHeight();
-    f32 mg = NF_EDGE_MARGIN;
+    if (!nf_st_edge_on()) { *tx = 0.0f; *ty = 0.0f; return; }
+    f32 mg = (f32)nf_st_edge_zone();
 
     f32 dx = 0.0f, dy = 0.0f;
     if (m.x > sw - mg) dx =  (m.x - (sw - mg)) / mg;  // 0..1 toward right edge
@@ -29,8 +31,8 @@ static void edge_scroll_target(f32 *tx, f32 *ty) {
     if (m.y < mg)       dy = -(mg - m.y) / mg;
 
     // Smooth ramp so speed eases in instead of stepping.
-    *tx = nf_smoothstep(dx) * NF_EDGE_MAX_SPEED;
-    *ty = nf_smoothstep(dy) * NF_EDGE_MAX_SPEED;
+    *tx = nf_smoothstep(dx) * nf_st_edge_speed();
+    *ty = nf_smoothstep(dy) * nf_st_edge_speed();
 }
 
 void cam_init(CameraState *c) {
@@ -56,6 +58,7 @@ void cam_update(CameraState *c, int screenW, int screenH, f32 dt) {
 
     if (c->dragging) {
         Vector2 d = GetMouseDelta();
+        if (nf_st_invert_drag()) { d.x = -d.x; d.y = -d.y; }
         c->x -= d.x / c->zoom;
         c->y -= d.y / c->zoom;
         c->vx = c->vy = 0.0f;
@@ -90,14 +93,18 @@ void cam_update(CameraState *c, int screenW, int screenH, f32 dt) {
         f32 nz = c->targetZoom;
         if (wheel > 0) for (int i = 0; i < (int)wheel; i++) nz *= NF_ZOOM_WHEEL_FACTOR;
         if (wheel < 0) for (int i = 0; i < -(int)wheel; i++) nz /= NF_ZOOM_WHEEL_FACTOR;
-        c->targetZoom = nf_clampf(nz, NF_ZOOM_MIN, NF_ZOOM_MAX);
+        // v10: zoom speed scales the per-notch wheel factor
+        f32 zf = 1.0f + (NF_ZOOM_WHEEL_FACTOR - 1.0f) * nf_st_zoom_speed();
+        if (wheel > 0) for (int i = 0; i < (int)wheel; i++) nz *= zf;
+        if (wheel < 0) for (int i = 0; i < -(int)wheel; i++) nz /= zf;
+        c->targetZoom = nf_clampf(nz, nf_st_min_zoom(), nf_st_max_zoom());
         c->anchorScreen = GetMousePosition();
         c->anchorWorld = cam_screen_to_world(c, c->anchorScreen, screenW, screenH);
         c->anchoring = true;
     }
 
     // --- zoom interpolation ----------------------------------------------------
-    c->zoom = nf_approach(c->zoom, c->targetZoom, NF_ZOOM_SMOOTH, dt);
+    c->zoom = nf_approach(c->zoom, c->targetZoom, nf_st_smoothing(), dt);
     if (fabsf(c->zoom - c->targetZoom) < 0.0015f) {
         c->zoom = c->targetZoom;
         c->anchoring = false;

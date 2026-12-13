@@ -10,6 +10,7 @@
 // the crowd is stable and deterministic per area.
 // ---------------------------------------------------------------------------
 #include "people.h"
+#include "settings.h"
 
 #include "raylib.h"
 #include "stats.h"
@@ -87,7 +88,7 @@ void people_update(People *p, const World *w, const CameraState *cam,
     p->winter = winter;
     WorldRect vis = cam_visible_rect(cam, NF_PARALLAX_MAIN, screenW, screenH);
     f32 xMin = vis.x - NF_PEOPLE_MARGIN, xMax = vis.x + vis.w + NF_PEOPLE_MARGIN;
-    int target = 120;   // desired crowd size near the camera
+    int target = (int)(120.0f * nf_st_peds());   // v10: ped density 0..100 %
 
     p->activeCount = 0;
     for (int i = 0; i < NF_PEOPLE_MAX; i++) {
@@ -187,7 +188,9 @@ void people_draw(const People *p, const World *w, const CameraState *cam,
         Color skin = q->skin;
 
         // ground shadow: a soft dark ellipse under the feet
-        DrawEllipse(sx, sy + 1.0f * z, 3.4f * z, 1.2f * z, (Color){ 0, 0, 0, 70 });
+        if (nf_st_shadows())
+            DrawEllipse(sx, sy + 1.0f * z, 3.4f * z, 1.2f * z,
+                        (Color){ 0, 0, 0, 70 });
 
         // torso
         DrawRectangle((int)(sx - 1.2f * z), (int)(sy - h * 0.78f),

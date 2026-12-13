@@ -7,6 +7,7 @@
 // world; buildings draw their foundations on top of this layer.
 // ---------------------------------------------------------------------------
 #include "ground.h"
+#include "settings.h"
 #include "environment.h"
 #include "scenery.h"
 #include "stats.h"
@@ -298,8 +299,9 @@ void ground_draw_street_props(const World *w, const CameraState *cam,
         f32 by = origin.y + base * zoom;     // screen base (sidewalk line)
 
         // base shadow + footing plate: the same for every grounded prop
-        DrawEllipse(sx, by, 20.0f * zoom, 2.6f * zoom,
-                    (Color){ 0, 0, 0, 70 });
+        if (nf_st_shadows())
+            DrawEllipse(sx, by, 20.0f * zoom, 2.6f * zoom,
+                        (Color){ 0, 0, 0, 70 });
         DrawRectangle((int)(sx - 16.0f * zoom), (int)(by - 2.0f * zoom),
                       (int)(32.0f * zoom) + 1, (int)(2.0f * zoom) + 1, metal2);
 

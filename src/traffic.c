@@ -7,6 +7,7 @@
 // hard clamp when bumper-to-bumper). No allocations per frame.
 // ---------------------------------------------------------------------------
 #include "traffic.h"
+#include "settings.h"
 #include "scenery.h"
 #include "environment.h"
 #include "stats.h"
@@ -182,10 +183,12 @@ void traffic_update(Traffic *t, const World *w, const CameraState *cam,
     }
 
     // keep density: respawn inactive slots at the window edges
+    f32 want = nf_st_cars();   // v10: car density 0..100 %
     for (int i = 0; i < NF_CARS_MAX; i++) {
         Car *c = &t->cars[i];
         if (c->active) continue;
         u32 hash = nf_hash_u32((u32)i * 2654435761u + (u32)(c->x * 0.01f));
+        if ((f32)(hash & 255) / 255.0f > want) continue;   // density gate
         f32 x = (hash & 1) ? xMin + (f32)(hash & 127) * 8.0f
                            : xMax - (f32)(hash & 127) * 8.0f;
         spawn_car(t, i, hash, x, cam->y);
@@ -326,7 +329,7 @@ void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
         }
 
         // contact shadow on the road surface (street + decks)
-        if (c->level != 3) {
+        if (c->level != 3 && nf_st_shadows()) {
             f32 shY = sy + sh + (c->level == 0 ? 2.0f : 1.0f) * z;
             DrawRectangle((int)(sx + sw * 0.04f), (int)shY,
                           (int)(sw * 0.92f), (int)(2.0f * z + 1.0f),

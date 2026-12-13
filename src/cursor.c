@@ -10,6 +10,7 @@
 // The system cursor is hidden by main.c.
 // ---------------------------------------------------------------------------
 #include "cursor.h"
+#include "settings.h"
 
 #include "raylib.h"
 
@@ -68,16 +69,17 @@ void cursor_update(CursorState *cs, f32 dt, bool uiHover, Vector2 scrollDir) {
 
 void cursor_draw(const CursorState *cs, f32 time, Vector2 scrollDir) {
     Color accent = nf_lerp_color(CUR_CYAN, CUR_MAGENTA, cs->pulse);
+    const f32 sc = nf_st_cursor_size();          // v10: cursor size setting
 
     // --- afterimage trail ---------------------------------------------------
-    for (int i = NF_CURSOR_TRAIL - 1; i >= 1; i--) {
+    for (int i = (nf_st_cursor_trail() ? NF_CURSOR_TRAIL - 1 : 0); i >= 1; i--) {
         f32 a = 1.0f - cs->trailAge[i] / 0.35f;
         if (a <= 0.02f) continue;
         u8 alpha = (u8)(70.0f * a * a);
         // glitch: jitter old positions horizontally
         Vector2 p = cs->trail[i];
         if (((i * 7 + (int)(time * 24.0f)) & 15) == 0) p.x += ((i % 2) ? 3.0f : -3.0f);
-        DrawCircleLines((int)p.x, (int)p.y, 4.0f + i * 0.8f, nf_fade(CUR_CYAN, alpha));
+        DrawCircleLines((int)p.x, (int)p.y, (4.0f + i * 0.8f) * sc, nf_fade(CUR_CYAN, alpha));
     }
 
     // --- click ripple ---------------------------------------------------------
@@ -94,7 +96,7 @@ void cursor_draw(const CursorState *cs, f32 time, Vector2 scrollDir) {
     // --- glow rings ------------------------------------------------------------
     f32 spin = time * 0.9f;
     f32 hover = cs->pulse;
-    f32 base = 15.0f + hover * 5.0f + sinf(time * 6.0f) * 1.2f;
+    f32 base = (15.0f + hover * 5.0f + sinf(time * 6.0f) * 1.2f) * sc;
 
     DrawCircleLines((int)px, (int)py, base * 1.7f, nf_fade(accent, 46));
     DrawCircleLines((int)px, (int)py, base * 1.25f, nf_fade(CUR_CYAN, 90));
@@ -111,7 +113,7 @@ void cursor_draw(const CursorState *cs, f32 time, Vector2 scrollDir) {
     }
 
     // --- crosshair ticks + center dot -------------------------------------------
-    f32 snap = 7.0f + hover * 2.0f;
+    f32 snap = (7.0f + hover * 2.0f) * sc;
     for (int k = 0; k < 4; k++) {
         f32 ang = k * (PI * 0.5f) + spin * 0.35f;
         Vector2 d = { cosf(ang), sinf(ang) };

@@ -54,6 +54,7 @@ typedef struct App {
     f32  camX, camY, camZ;   // --cam X Y Z: pinned camera for screenshots
     int winW, winH;          // --window W H override (0 = default)
     char shotsDir[256];      // --selftest-shots DIR: owner-review set, then exit
+    bool mouseSettingsTest;  // --selftest-mouse-settings: drive the menu
 } App;
 
 // switch scenery AND regenerate the world + ads from the same seed

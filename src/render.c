@@ -5,6 +5,7 @@
 // overlays are drawn after the (possibly filtered) world, before the HUD.
 // ---------------------------------------------------------------------------
 #include "render.h"
+#include "settings.h"
 
 #include "app.h"
 #include "scenery.h"
@@ -135,7 +136,8 @@ static void ground_palette(int scenery, int li, Color layerCol,
 // A parallax silhouette layer (binary-search culled).
 static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env *env,
                            int screenW, int screenH, bool detailed, f32 time) {
-    WorldRect vis = cam_visible_rect(cam, l->parallax, screenW, screenH);
+    f32 p = l->parallax * nf_st_parallax();   // v10: parallax strength
+    WorldRect vis = cam_visible_rect(cam, p, screenW, screenH);
 
     int lo = 0, hi = l->count;
     f32 x0 = vis.x - 100.0f;
@@ -145,8 +147,8 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
         else hi = mid;
     }
 
-    Vector2 origin = { screenW * 0.5f - cam->x * l->parallax * cam->zoom,
-                       screenH * 0.5f - cam->y * l->parallax * cam->zoom };
+    Vector2 origin = { screenW * 0.5f - cam->x * p * cam->zoom,
+                       screenH * 0.5f - cam->y * p * cam->zoom };
     f32 zoom = cam->zoom;
     // Aerial perspective: the further away a layer is, the more it takes the
     // horizon color (stronger at the layer's BASE, like real haze, via a
