@@ -430,6 +430,52 @@ NOT DONE (next session):
 - Budget pass at 0.35 heavy weather on the final binary + fresh 30-PNG set.
 - Real FPS on a GTX 1050 Ti remains unverifiable (software GL only).
 
+## v10 (2026-12-13): build fix, settings menu, frame-rate gate
+
+Commits (ALL PUSHED, head 5af28b9): 00de215 (item 0), 19ca6d6 (item 1),
+94f0a36 (item 2), d573d88 (item 3), + 2 zero-warnings fixes.
+
+DONE:
+0. Clean-clone build FIXED: hud.c:506 was missing the 7th arg (v9 changed
+   corps_draw_logo; two tag files were also uncommitted). Makefile now
+   uses -MMD -MP + -include .d (exact header deps). .github/workflows/
+   build.yml builds on push: ubuntu-latest + debian:bookworm, apt per
+   README, make + make check under xvfb.
+1. SETTINGS MENU: settings.{h,c} (INI at ~/.config/neonfall/settings.ini,
+   versioned, per-key fallback, never crashes; apply + save on every
+   change) + menu.{h,c} (HUD-style panel, embedded font, auto-sized
+   buttons, 6 sections, mouse + keyboard, live FPS/refresh readout).
+   Reachable from the pause menu + HUD_ACT_SETTINGS. Knobs wired live:
+   window mode/vsync/FPS limit, particles, glow/CRT, haze, car/ped/ad
+   density, shadows, parallax, edge-scroll/zoom bounds/speed/smoothing/
+   invert drag, cursor size/trail, HUD scale/opacity/element toggles/
+   ticker speed, default scenery/weather/season, TOD speed, weather
+   intensity, lightning, seed +/-/random. Tests: --selftest-settings PASS
+   (round-trip, corrupt/missing fallback, reset, idempotent apply),
+   --selftest-mouse-settings PASS (real pointer path, FPS-limit click,
+   GLOW toggle, INI persistence).
+2. FRAME-RATE INDEPENDENCE: --selftest-sim PASS — 10 s sim at 30/60/144/
+   240 FPS, aggregates within tolerance (cars 700, mean x, tod 0.8933,
+   rain 0.85, people 120 at every rate). env_state_init() added (env_init
+   needs GL for the CRT shader). make check runs world+settings+sim.
+3. v9 LEFTOVERS: z2.5 crop sheets reviewed (megacity/orbital/cryo): no
+   floating/clipping defects; orbital clouds softened (alpha 95->58,
+   edges 120/105->78/68, height variance) — banks read as haze; ground
+   stubs densified again (gaps 4-19 -> 2-9). itest_p3 PASS (exit 0),
+   analyze_hud 0 failures, 30-PNG set regenerated.
+
+NOT DONE (next session):
+- Budget pass at 0.35 heavy weather: the run was killed by an unrelated
+  pkill at wrap-up — RE-RUN ./neonfall --selftest-budget on the final
+  binary and record the numbers (the per-frame 400/25000 budgets are
+  unchanged in code; measured v9: 214 draws / 9.8k prims).
+- The cryo mid-ground plane still reads flat-ish at z2.5 (per-scenery
+  texture pass).
+- Real FPS on a GTX 1050 Ti unverifiable (software GL only).
+- The workflow file has never run (the token may lack "Workflows: read
+  and write" for this repo — if the first CI run is rejected, that is the
+  missing permission).
+
 ## Gotchas learned (do not re-trip)
 
 - Every world->screen draw MUST be `origin + world*zoom` (origin alone only
