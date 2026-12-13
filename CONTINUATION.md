@@ -390,6 +390,46 @@ NOT DONE (next session):
    pending; budgets were PASS after item 4 work (worst seen: harbor
    D146/PRM 14,069 at 0.35 heavy, bars 400/25,000).
 
+## v9 (2026-12-13): zoom drift for real, grounded props, car lights
+
+Commits (ALL PUSHED): 0a6c922 (items 2+3), 62c86e8 (item 4), cc40926
+(item 5), 16aaf48 (item 6 round 1).
+
+DONE:
+1. Reproduced the owner's screenshots: same camera at z0.5/1.0/1.5/2.5 —
+   props slid and vanished (junction box at x60 z0.5, gone by z1.5,
+   displaced mid-road at z2.5).
+2. ROOT CAUSE confirmed + fixed: draw_foreground multiplied an already-
+   screen x by zoom a second time. The audit pass also fixed: bb_glow pads
+   (screen-constant), ad helper-row font clamps (screen), ad_line_centered
+   9px floor (screen), logo line thickness (screen), sil beacon (screen).
+3. Grounded street props moved to ground_draw_street_props: MAIN layer,
+   base exactly on the sidewalk line, footing plates + base shadows; the
+   foreground layer keeps only steam.
+4. --selftest-zoom REBUILT at draw level: glcount --wrap now records the
+   REAL screen bbox of every primitive while a per-object tag is set;
+   asserts center/size zoom-invariance at 5 zooms x 2 camera heights x 5
+   sceneries + ground contact for grounded classes. PROVEN to fail on the
+   old code (double-zoom props), then PASS (328 objects). It caught 6 real
+   bugs (see commit messages). Tolerances: 3.5 px center / 8 px size
+   (int-rasterization granularity).
+5. Cars: shared light pass — 2 headlights + 2 taillights with a far-side
+   perspective offset, 2 beams each, road pool + brake wash, TOD-aware;
+   hover/drones/crawlers/snowcats included (was: no beams); ferry = mast
+   beacon. Registry: every lit vehicle registers 'c' >= 4 prims, 't' >= 2,
+   ground 'p' (PASS).
+6. Crop audit round 1: z1 sheets x 5 sceneries viewed (40 crops each) +
+   z2 sheets for megacity/orbital. Fixed: ground tiles denser/darker (the
+   orbital/cryo mid-ground read as empty pale fields). LOGGED, not yet
+   fixed: orbital horizon cloud discs read as flat pale blobs; z2.5 sheets
+   + second positions not yet reviewed.
+
+NOT DONE (next session):
+- Crop audit rounds 2+ (z2.5 sheets, re-review after the tile fix).
+- itest_p3 + analyze_hud reruns (the v8 stdout-flush fix is in place).
+- Budget pass at 0.35 heavy weather on the final binary + fresh 30-PNG set.
+- Real FPS on a GTX 1050 Ti remains unverifiable (software GL only).
+
 ## Gotchas learned (do not re-trip)
 
 - Every world->screen draw MUST be `origin + world*zoom` (origin alone only
