@@ -340,6 +340,56 @@ check in the same log shows the switch DID happen). The maintained
 scenery-difference gate (selftest-diff) passes. Fixing the stale test
 expectations is a separate task.
 
+## v8 (2026-12-13, IN PROGRESS): zoom-stable rendering + "no floating anything"
+
+Commits (ALL PUSHED): 583b0cf (item 1), a74e3b2 (item 3), 5905b87 (item 5),
+07b49b7 (item 4), 5cc2c42 (item 2), a062c9d (item 7).
+
+DONE:
+1. Ad text layout computed ONCE in world units at gen time, cached in
+   Billboard.lay, scaled by zoom at draw; LED crawl scrolls in world units;
+   panel+text share one snapped pixel grid. selftest-layout/ads PASS.
+2. --selftest-zoom: debug draw registry (util.c nf_dbg_*; zero cost when
+   inactive) + fixed-camera renders at zooms 0.5/0.75/1.0/1.5; asserts
+   (screen-center)/zoom constant (1 px) per object id across zooms, sizes
+   linear; sky objects screen-anchored. Classes instrumented: buildings,
+   sil items, ads+text, pillars, lamps, cars, people, foreground props,
+   harbor cranes, celestial. CAUGHT A REAL BUG: the moon/planet drift rate
+   was multiplied by zoom (draw + sky_celestial_rect). PASS: 218 objects
+   x 5 sceneries.
+3. Billboard.anchor (WALL/ROOF/POLE/GROUND/HOLO) + drawn supports (shadow,
+   brackets, bolts; roof cross-brace; lamp arm; kiosk plinth; holo emitter
+   + beam + tethers). clamp_to_facade now measures at the ad's TOP edge
+   (setback tiers!); storefront/awning signs clamped too. selftest-world
+   audit: every ad's anchor touches a solid body within 6 px, 200 seeds
+   x 5 sceneries. The gate caught two real overhang bugs during dev.
+4. Ground detail tiles (1024x230 RT per layer, rebuilt per scenery): far
+   ground plane + mist streaks + low stubs + per-scenery ground lights,
+   tiled parallax-anchored; the v7 gradient slab weakened underneath.
+5. Pillars whose deck is fully off-screen are now HIDDEN (the v7 260 px
+   margin kept a 32%-alpha cage at the overview framing).
+7. Mouse tests: TWO REAL APP BUGS found + fixed (HUD button registry cap
+   32 silently dropped late rows = unclickable; GEN/SHOT diagnostics stuck
+   in stdout's 4 KB pipe buffer). Stale test expectations fixed (itest_p1
+   action-id map was off by one from the WX_SNOW button and still used the
+   pre-scenery-era pause ids; pause-magenta band; FPS/CRT metrics; snow
+   settle polling). **itest_p1: 0 failures with real xdotool clicks**
+   (all HUD + pause buttons incl. RESUME/QUIT-exit; SE_SUMMER reachable
+   and clickable, received as act 14). **itest_p2: 0 failures.**
+
+NOT DONE (next session):
+6. Item 6 crop audit: the 40x480x270 crops per scenery at zoom 1.0 + 20 at
+   zoom 2.0, viewing every crop, and the per-class support-rule table in
+   this file — helper script exists at scripts/crops.py (outside the
+   repo), not yet run. THIS IS THE REMAINING OWNER ITEM.
+7. itest_p3 rerun pending (the evidence-shot fix is in: the app now
+   flushes GEN/SHOT lines; the old failures were the rig sampling stale
+   frames because of stdout buffering). analyze_hud rerun pending (band
+   fix is in; the quick check on p1's shots is not the analyzer's flow).
+   Gates re-run after the final changes + 30-shot set + budget pass also
+   pending; budgets were PASS after item 4 work (worst seen: harbor
+   D146/PRM 14,069 at 0.35 heavy, bars 400/25,000).
+
 ## Gotchas learned (do not re-trip)
 
 - Every world->screen draw MUST be `origin + world*zoom` (origin alone only
