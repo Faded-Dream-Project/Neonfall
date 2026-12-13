@@ -48,6 +48,18 @@ typedef struct BbTextLayout {
     bool stacked;                    // one WORD per row (BB_BANNER)
 } BbTextLayout;
 
+// v8: EVERY ad is physically supported (owner rule). The anchor kind is
+// recorded at generation and the draw path renders the support (brackets,
+// bolts, shadow / roof legs / pole arm / emitter+beam / ground plinth).
+typedef enum BbAnchor {
+    BB_AN_WALL = 0,     // mounted on a building facade: brackets + bolts
+                        // + soft shadow; the facade must be behind it
+    BB_AN_ROOF = 1,     // rooftop frame: truss legs down to the roofline
+    BB_AN_POLE = 2,     // hung from a street-lamp arm (banner/logo tiles)
+    BB_AN_GROUND = 3,   // freestanding totem on a plinth at street level
+    BB_AN_HOLO = 4,     // tethered holo-emitter bolted to the facade
+} BbAnchor;
+
 typedef struct Billboard {
     i16 buildingIdx;
     f32 x, y, w, h;                // world rect on the facade / above roof
@@ -56,6 +68,7 @@ typedef struct Billboard {
     u32 seed;
     f32 fade;                      // draw-time visibility (HUD/edge fade-out)
     char text[NF_STRING_MAX];      // ad line (empty for logo kinds)
+    u8 anchor;                     // BbAnchor — set at generation
     // v8: text layout computed ONCE in WORLD units at generation time
     // (font size, line split, shrink-to-fit). The draw path scales it by
     // cam->zoom, so line breaks and relative sizes never change with zoom

@@ -320,7 +320,8 @@ f32 bb_edge_outside_fraction(Rectangle ad, int screenW, int screenH) {
 // ---------------------------------------------------------------------------
 // Generation.
 static void add_bb(Billboards *b, i16 bi, f32 x, f32 y, f32 w, f32 h,
-                   BillboardKind kind, u8 corp, u32 seed, const char *text) {
+                   BillboardKind kind, u8 corp, u32 seed, u8 anchor,
+                   const char *text) {
     if (b->count >= b->cap) return;
     Billboard *bb = &b->items[b->count++];
     memset(bb, 0, sizeof(*bb));
@@ -329,6 +330,7 @@ static void add_bb(Billboards *b, i16 bi, f32 x, f32 y, f32 w, f32 h,
     bb->kind = (u8)kind;
     bb->corp = corp;
     bb->seed = seed;
+    bb->anchor = anchor;
     bb->fade = 1.0f;
     if (text) snprintf(bb->text, sizeof(bb->text), "%s", text);
     // v8: layout ONCE in world units (font size + line split + shrink);
@@ -445,6 +447,10 @@ static bool ad_msg_corp(int corp, f32 maxW, f32 fsn, bool taglineOnly, f32 x,
 // toward the top; the tier is centered on the footprint). Returns false when
 // the panel cannot fit.
 static bool clamp_to_facade(const Building *bd, f32 worldY, f32 *wx, f32 *ww) {
+    // v8: worldY must be the ad's TOP edge — facades narrow upward (setback
+    // tiers), so the width at the top is the narrowest point of the span
+    // the ad covers; clamping at center height let tall ads overhang the
+    // tier above and hang in the air (owner rule: nothing floats)
     f32 tw = buildings_facade_width_at(bd, worldY);
     if (tw < 84.0f) return false;
     if (*ww > tw - 24.0f) *ww = tw - 24.0f;
@@ -501,7 +507,7 @@ Billboards *billboards_create(World *w, u64 seed) {
             if (sw >= 150.0f &&
                 ad_msg_corp(adCorp, sw - 18.0f, fsn, false, bd->x, msg)) {
                 add_bb(b, (i16)i, sx, bd->y - sh - 56.0f, sw, sh, BB_ROOFTOP,
-                       adCorp, (u32)rng_next(&r), msg);
+                       adCorp, (u32)rng_next(&r), BB_AN_ROOF, msg);
                 adsOnBldg++;
             }
         } else if (!bigRoof && bd->h >= 620.0f && rng_chance(&r, 0.40f)) {
@@ -516,7 +522,7 @@ Billboards *billboards_create(World *w, u64 seed) {
             if (sw >= 130.0f &&
                 ad_msg_corp(adCorp, sw - 16.0f, fsn, false, bd->x, msg)) {
                 add_bb(b, (i16)i, sx, bd->y - sh - 44.0f, sw, sh, BB_ROOFTOP,
-                       adCorp, (u32)rng_next(&r), msg);
+                       adCorp, (u32)rng_next(&r), BB_AN_ROOF, msg);
                 adsOnBldg++;
             }
         }
@@ -540,10 +546,10 @@ Billboards *billboards_create(World *w, u64 seed) {
             u8 adCorp = pick_ad_corp(&r, corp, adsOnBldg);
             bool ok = ad_msg_corp(adCorp, k == BB_LED ? 100000.0f : ww - 24.0f,
                                   fsn, k != BB_LED && k != BB_GLITCH, bd->x, msg);
-            if (ok && clamp_to_facade(bd, wy + wh * 0.5f, &wx, &ww) &&
+            if (ok && clamp_to_facade(bd, wy, &wx, &ww) &&
                 slots_try(&fs, wx, wy, ww, wh)) {
                 add_bb(b, (i16)i, wx, wy, ww, wh, k, adCorp,
-                       (u32)rng_next(&r), msg);
+                       (u32)rng_next(&r), BB_AN_WALL, msg);
                 adsOnBldg++;
             }
         }
@@ -561,10 +567,10 @@ Billboards *billboards_create(World *w, u64 seed) {
             bool ok = ad_msg_corp(adCorp, k == BB_LED ? 100000.0f : ww - 20.0f,
                                   fsn, false, bd->x, msg);
             if (ok && wy >= fs.by + 8.0f &&
-                clamp_to_facade(bd, wy + wh * 0.5f, &wx, &ww) &&
+                clamp_to_facade(bd, wy, &wx, &ww) &&
                 slots_try(&fs, wx, wy, ww, wh)) {
                 add_bb(b, (i16)i, wx, wy, ww, wh, k, adCorp,
-                       (u32)rng_next(&r), msg);
+                       (u32)rng_next(&r), BB_AN_WALL, msg);
                 adsOnBldg++;
             }
         }
@@ -595,10 +601,10 @@ Billboards *billboards_create(World *w, u64 seed) {
                 f32 bBot = NF_SIGN_FACADE_BOTTOM - rng_range(&r, 40.0f, 340.0f);
                 f32 by = bBot - bh;
                 if (by < fs.by + 8.0f) by = fs.by + 8.0f;
-                if (clamp_to_facade(bd, by + bh * 0.5f, &bx, &bw) &&
+                if (clamp_to_facade(bd, by, &bx, &bw) &&
                     slots_try(&fs, bx, by, bw, bh)) {
                     add_bb(b, (i16)i, bx, by, bw, bh, BB_BANNER, adCorp,
-                           (u32)rng_next(&r), msg);
+                           (u32)rng_next(&r), BB_AN_WALL, msg);
                     adsOnBldg++;
                 }
             }
@@ -617,10 +623,10 @@ Billboards *billboards_create(World *w, u64 seed) {
                 f32 hBot = NF_SIGN_FACADE_BOTTOM - rng_range(&r, 120.0f, 420.0f);
                 f32 hy = hBot - hh;
                 if (hy < fs.by + 8.0f) hy = fs.by + 8.0f;
-                if (clamp_to_facade(bd, hy + hh * 0.5f, &hx, &hw) &&
+                if (clamp_to_facade(bd, hy, &hx, &hw) &&
                     slots_try(&fs, hx, hy, hw, hh)) {
                     add_bb(b, (i16)i, hx, hy, hw, hh, BB_HOLO, adCorp,
-                           (u32)rng_next(&r), msg);
+                           (u32)rng_next(&r), BB_AN_HOLO, msg);
                     adsOnBldg++;
                 }
             }
@@ -636,10 +642,10 @@ Billboards *billboards_create(World *w, u64 seed) {
                 f32 nw = nf_minf(bd->w * 0.8f, 420.0f);
                 f32 nx = bd->x + (bd->w - nw) * 0.5f;
                 f32 ny = bd->y + bd->h * 0.30f;
-                if (clamp_to_facade(bd, ny + 46.0f, &nx, &nw) &&
+                if (clamp_to_facade(bd, ny, &nx, &nw) &&
                     slots_try(&fs, nx, ny, nw, 92.0f)) {
                     add_bb(b, (i16)i, nx, ny, nw, 92.0f, BB_NEWS,
-                           (u8)thisCorp, (u32)rng_next(&r), NULL);
+                           (u8)thisCorp, (u32)rng_next(&r), BB_AN_WALL, NULL);
                     if (b->newsA < 0) b->newsA = b->count - 1;
                     else b->newsB = b->count - 1;
                 }
@@ -659,9 +665,12 @@ Billboards *billboards_create(World *w, u64 seed) {
             f32 ax = bd->x + inset + (avail - sw) * rng_f32(&r);
             f32 ay = rng_range(&r, NF_SIGN_AWNING_TOP, NF_SIGN_AWNING_BOT - sh);
             f32 fsn = bb_kind_fs(BB_STREET, sw, sh);
-            if (ad_msg(di, sw - 12.0f, fsn, false, bd->x, msg))
+            // v8: clamp to the facade silhouette at the sign's TOP edge —
+            // a storefront sign must not overhang a narrower tier above
+            if (ad_msg(di, sw - 12.0f, fsn, false, bd->x, msg) &&
+                clamp_to_facade(bd, ay, &ax, &sw))
                 add_bb(b, (i16)i, ax, ay, sw, sh, BB_STREET, (u8)corp,
-                       (u32)rng_next(&r), msg);
+                       (u32)rng_next(&r), BB_AN_WALL, msg);
         }
 
         // --- street-level neon shop signs: fixed band at storefront height,
@@ -679,9 +688,11 @@ Billboards *billboards_create(World *w, u64 seed) {
             f32 sx1 = bd->x + inset + (avail - sw1) * rng_f32(&r);
             f32 fsn = bb_kind_fs(BB_STREET, sw1, sh);
             u8 adCorp = pick_ad_corp(&r, corp, adsOnBldg);
-            if (ad_msg_corp(adCorp, sw1 - 12.0f, fsn, false, bd->x, msg)) {
+            // v8: clamp to the facade silhouette at the sign's TOP edge
+            if (ad_msg_corp(adCorp, sw1 - 12.0f, fsn, false, bd->x, msg) &&
+                clamp_to_facade(bd, sy, &sx1, &sw1)) {
                 add_bb(b, (i16)i, sx1, sy, sw1, sh, BB_STREET, adCorp,
-                       (u32)rng_next(&r), msg);
+                       (u32)rng_next(&r), BB_AN_WALL, msg);
                 adsOnBldg++;
                 if (bd->w >= 480.0f && rng_chance(&r, 0.5f)) {
                     f32 sw2 = nf_minf(rng_range(&r, 230.0f, 290.0f), avail);
@@ -691,9 +702,10 @@ Billboards *billboards_create(World *w, u64 seed) {
                         f32 fsn2 = bb_kind_fs(BB_STREET, sw2, sh);
                         u8 adCorp2 = pick_ad_corp(&r, corp, adsOnBldg);
                         if (ad_msg_corp(adCorp2, sw2 - 12.0f, fsn2, false,
-                                        bd->x, msg)) {
+                                        bd->x, msg) &&
+                            clamp_to_facade(bd, sy, &sx2, &sw2)) {
                             add_bb(b, (i16)i, sx2, sy, sw2, sh, BB_STREET,
-                                   adCorp2, (u32)rng_next(&r), msg);
+                                   adCorp2, (u32)rng_next(&r), BB_AN_WALL, msg);
                             adsOnBldg++;
                         }
                     }
@@ -726,7 +738,7 @@ Billboards *billboards_create(World *w, u64 seed) {
             u8 adCorp = pick_ad_corp(&r, w->districts[di].corpIndex, kioskOrd);
             if (!ad_msg_corp(adCorp, kw - 18.0f, fsn, false, kx, msg)) continue;
             add_bb(b, -1, kx, NF_Y_STREET - kh, kw, kh, BB_KIOSK,
-                   adCorp, (u32)rng_next(&r), msg);
+                   adCorp, (u32)rng_next(&r), BB_AN_GROUND, msg);
             kioskOrd++;
             if (kioskCount < 40)
                 kioskRects[kioskCount++] = (Rectangle){ kx, 0, kw, 1 };
@@ -743,7 +755,7 @@ Billboards *billboards_create(World *w, u64 seed) {
         u8 adCorp = pick_ad_corp(&r, w->districts[di].corpIndex, kioskOrd);
         if (!ad_msg_corp(adCorp, kw - 18.0f, fsn, false, kx, msg)) continue;
         add_bb(b, -1, kx, NF_Y_STREET - kh, kw, kh, BB_KIOSK,
-               adCorp, (u32)rng_next(&r), msg);
+               adCorp, (u32)rng_next(&r), BB_AN_GROUND, msg);
         kioskOrd++;
         if (kioskCount < 40)
             kioskRects[kioskCount++] = (Rectangle){ kx, 0, kw, 1 };
@@ -784,10 +796,10 @@ Billboards *billboards_create(World *w, u64 seed) {
         f32 fy = rng_range(&r, NF_SIGN_LAMP_TOP + 2.0f, NF_SIGN_LAMP_BOT - fh - 6.0f);
         if (sl) {
             add_bb(b, -1, lx + 12.0f, fy, fw, fh, BB_BANNER, adCorp,
-                   hsh ^ (u32)rng_next(&r), sl->words);
+                   hsh ^ (u32)rng_next(&r), BB_AN_POLE, sl->words);
         } else {
             add_bb(b, -1, lx + 12.0f, fy, fw, fh, BB_LAMP, adCorp,
-                   hsh ^ (u32)rng_next(&r), NULL);
+                   hsh ^ (u32)rng_next(&r), BB_AN_POLE, NULL);
         }
     }
 
@@ -885,6 +897,96 @@ static void draw_stars(f32 x, f32 y, f32 size, f32 rating, Color c) {
 }
 
 // ---------------------------------------------------------------------------
+// v8 SUPPORTS: every ad shows how it is held up (owner rule: nothing
+// floats). Pure geometry, cheap: only drawn from zoom 0.5 up so the
+// zoom-0.35 budget view pays nothing.
+static void bb_draw_wall_support(f32 sx, f32 sy, f32 sw, f32 sh, f32 z,
+                                 Color frame) {
+    if (z < 0.5f) return;
+    // soft drop shadow on the facade
+    DrawRectangle((int)(sx + 7.0f * z), (int)(sy + 7.0f * z),
+                  (int)(sw + 1), (int)(sh + 1),
+                  (Color){ 0, 0, 0, 55 });
+    DrawRectangle((int)(sx + 13.0f * z), (int)(sy + 13.0f * z),
+                  (int)(sw + 1), (int)(sh + 1),
+                  (Color){ 0, 0, 0, 26 });
+    // corner brackets + bolts (dark frame metal)
+    Color m = nf_fade((Color){ 16, 17, 26, 255 }, frame.a);
+    f32 bw = 7.0f * z;
+    for (int c = 0; c < 4; c++) {
+        f32 bx = (c & 1) ? sx + sw - bw : sx - bw * 0.4f;
+        f32 by = (c < 2) ? sy - bw * 0.4f : sy + sh - bw * 0.6f;
+        DrawRectangle((int)bx, (int)by, (int)bw, (int)(3.0f * z + 1), m);
+        DrawRectangle((int)((c & 1) ? sx + sw - 3.0f * z : sx),
+                      (int)((c < 2) ? sy : sy + sh - 3.0f * z),
+                      (int)(3.0f * z + 1), (int)bw, m);
+        // bolt dot in the bracket
+        DrawRectangle((int)(bx + bw * 0.3f), (int)(by + bw * 0.3f),
+                      (int)nf_maxf(1.0f, 1.6f * z),
+                      (int)nf_maxf(1.0f, 1.6f * z),
+                      nf_fade((Color){ 90, 96, 118, 255 }, frame.a));
+    }
+}
+
+static void bb_draw_roof_brace(f32 sx, f32 sy, f32 sw, f32 sh, f32 z) {
+    if (z < 0.5f) return;
+    Color m = nf_fade((Color){ 26, 28, 38, 255 }, 255);
+    // cross brace between the two legs
+    Vector2 a = { sx + sw * 0.18f + 3.0f * z, sy + sh + 4.0f * z };
+    Vector2 b = { sx + sw * 0.78f + 3.0f * z, sy + sh + 52.0f * z };
+    DrawLineEx(a, b, nf_maxf(1.5f, 2.0f * z), m);
+    Vector2 c = { sx + sw * 0.78f + 3.0f * z, sy + sh + 4.0f * z };
+    Vector2 d = { sx + sw * 0.18f + 3.0f * z, sy + sh + 52.0f * z };
+    DrawLineEx(c, d, nf_maxf(1.5f, 2.0f * z), m);
+    // bolt plates where the legs meet the panel
+    DrawRectangle((int)(sx + sw * 0.18f), (int)(sy + sh - 2.0f * z),
+                  (int)(10.0f * z + 1), (int)(4.0f * z + 1), m);
+    DrawRectangle((int)(sx + sw * 0.78f), (int)(sy + sh - 2.0f * z),
+                  (int)(10.0f * z + 1), (int)(4.0f * z + 1), m);
+}
+
+static void bb_draw_pole_arm(f32 sx, f32 sy, f32 z) {
+    if (z < 0.5f) return;
+    // mounting arm from the lamp post (12 world px left of the banner)
+    // to the banner, plus a hang ring
+    Color m = nf_fade((Color){ 30, 32, 44, 255 }, 255);
+    DrawRectangle((int)(sx - 12.0f * z), (int)(sy + 3.0f * z),
+                  (int)(13.0f * z + 1), (int)(3.0f * z + 1), m);
+    DrawRectangle((int)(sx - 3.0f * z), (int)sy,
+                  (int)(3.0f * z + 1), (int)(8.0f * z + 1), m);
+}
+
+static void bb_draw_holo_emitter(f32 sx, f32 sy, f32 sw, f32 sh, f32 z,
+                                 f32 bob, Color corp1, f32 light) {
+    if (z < 0.5f) return;
+    // emitter box bolted to the facade behind the panel, a beam and two
+    // tethers up to the panel bottom corners (the panel bobs — the beam
+    // follows, the emitter stays)
+    f32 ex = sx + sw * 0.5f;
+    f32 ey = sy + sh - bob + 10.0f * z;   // facade point under the panel
+    Color m = nf_fade((Color){ 22, 24, 34, 255 }, 255);
+    DrawRectangle((int)(ex - 9.0f * z), (int)ey, (int)(18.0f * z + 1),
+                  (int)(10.0f * z + 1), m);
+    DrawRectangle((int)(ex - 12.0f * z), (int)(ey + 2.0f * z),
+                  (int)(3.0f * z + 1), (int)(6.0f * z + 1), m);   // wall plate
+    Color lens = nf_fade(corp1, (u8)(200 * light));
+    DrawRectangle((int)(ex - 3.0f * z), (int)(ey + 3.0f * z),
+                  (int)(6.0f * z + 1), (int)(4.0f * z + 1), lens);
+    DrawLineEx((Vector2){ ex, ey }, (Vector2){ sx, sy + sh }, 1.5f,
+               nf_fade(corp1, (u8)(120 * light)));
+    DrawLineEx((Vector2){ ex, ey }, (Vector2){ sx + sw, sy + sh }, 1.5f,
+               nf_fade(corp1, (u8)(120 * light)));
+    // soft beam
+    Color beam = nf_fade(corp1, (u8)(38 * light));
+    DrawLineEx((Vector2){ ex - 6.0f * z, ey },
+               (Vector2){ sx + sw * 0.25f, sy + sh },
+               nf_maxf(2.0f, 5.0f * z), beam);
+    DrawLineEx((Vector2){ ex + 6.0f * z, ey },
+               (Vector2){ sx + sw * 0.75f, sy + sh },
+               nf_maxf(2.0f, 5.0f * z), beam);
+}
+
+// ---------------------------------------------------------------------------
 void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
                      int screenW, int screenH, f32 time, const Env *env,
                      const Rectangle *hudPanels, int hudPanelCount) {
@@ -962,6 +1064,12 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
             (Rectangle){ (f32)sx, (f32)sy, sw, sh },
             bb->kind == BB_LED || bb->kind == BB_NEWS);
 
+        // v8: the support the ad hangs on, drawn before the panel
+        if (bb->anchor == BB_AN_WALL)
+            bb_draw_wall_support(sx, sy, sw, sh, z, frame);
+        else if (bb->anchor == BB_AN_ROOF)
+            bb_draw_roof_brace(sx, sy, sw, sh, z);
+
         // panel + border for EVERY kind (the holo uses a translucent field)
         if (bb->kind == BB_HOLO) {
             f32 bob = sinf(time * 1.2f + (bb->seed & 31)) * 4.0f * z;
@@ -970,6 +1078,9 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
                           nf_fade((Color){ 70, 180, 235, 255 }, (u8)(62 * fade)));
             DrawRectangleLines((int)sx, (int)sy, (int)sw + 1, (int)sh + 1,
                                nf_fade(frame, 190));
+            // v8: tethered emitter (visible support, owner rule)
+            bb_draw_holo_emitter(sx, sy, sw, sh, z, bob, corp->primary,
+                                 light);
             // corner brackets
             for (int c = 0; c < 4; c++) {
                 int cx = (int)(c % 2 == 0 ? sx : sx + sw - 5);
@@ -981,6 +1092,8 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
             DrawRectangle((int)sx, (int)sy, (int)sw + 1, (int)sh + 1, panel);
             DrawRectangleLines((int)sx, (int)sy, (int)sw + 1, (int)sh + 1, frame);
         }
+
+        if (bb->anchor == BB_AN_POLE) bb_draw_pole_arm(sx, sy, z);
 
         switch (bb->kind) {
         case BB_LED:
@@ -1253,6 +1366,13 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
                                  sh * 0.20f, nf_clampf(sh * 0.09f, 18.0f, 40.0f),
                                  txt);
             }
+            // v8: plinth — a freestanding totem stands on its own base
+            DrawRectangle((int)(sx - sw * 0.09f), (int)(sy + sh - 4.0f * z),
+                          (int)(sw * 1.18f + 1), (int)(14.0f * z + 1),
+                          nf_fade((Color){ 26, 28, 40, 255 }, 255));
+            DrawRectangle((int)(sx - sw * 0.14f), (int)(sy + sh + 6.0f * z),
+                          (int)(sw * 1.28f + 1), (int)(8.0f * z + 1),
+                          nf_fade((Color){ 18, 19, 30, 255 }, 255));
             // blinking top beacons like the rooftop signs
             bool on = fmodf(time * 1.4f + (bb->seed % 29) * 0.31f, 2.0f) < 0.7f;
             if (on) {

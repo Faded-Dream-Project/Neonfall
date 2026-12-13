@@ -12,6 +12,7 @@
 #include "scenery_gen.h"
 #include "font.h"
 #include "roads.h"
+#include "billboards.h"
 #include "buildings.h"
 #include "stats.h"
 
@@ -162,6 +163,75 @@ static int selftest_world(int seeds) {
             }
             if (bad > 4) break;
         }
+        // v8: EVERY AD IS PHYSICALLY SUPPORTED — for every billboard the
+        // anchor must touch a solid body within 6 px: wall/holo ads sit on
+        // the building facade (silhouette behind them), rooftop frames
+        // stand on the roofline via their 56/44 px legs, pole ads hang on a
+        // street-lamp arm (post exactly 12 px left), ground kiosks stand on
+        // the street line. No building/support = no ad (gen already
+        // refuses; this gate proves it for 200 seeds x 5 sceneries).
+        Billboards *bbs = billboards_create(&w, seed);
+        if (!bbs) {
+            printf("FAIL seed %llu scenery %d: billboards_create returned "
+                   "NULL\n", (unsigned long long)seed, sc);
+            bad++;
+        } else {
+            for (int q = 0; q < bbs->count; q++) {
+                const Billboard *bb = &bbs->items[q];
+                if (bb->anchor == BB_AN_WALL || bb->anchor == BB_AN_HOLO) {
+                    if (bb->buildingIdx < 0) {
+                        printf("FAIL seed %llu scenery %d: ad %d is %s but "
+                               "has no building\n",
+                               (unsigned long long)seed, sc, q,
+                               bb->anchor == BB_AN_HOLO ? "holo" : "wall");
+                        bad++;
+                        continue;
+                    }
+                    const Building *bd = &w.buildings[bb->buildingIdx];
+                    f32 tw = buildings_facade_width_at(bd, bb->y);
+                    f32 tx = bd->x + (bd->w - tw) * 0.5f;
+                    if (tw < 84.0f || bb->x < tx + 2.0f ||
+                        bb->x + bb->w > tx + tw - 2.0f) {
+                        printf("FAIL seed %llu scenery %d: ad %d hangs off "
+                               "its facade (facade w %.0f at ad y; kind %d "
+                               "anchor %d x %.0f w %.0f y %.0f h %.0f bd x %.0f "
+                               "w %.0f tx %.0f)\n",
+                               (unsigned long long)seed, sc, q, tw,
+                               bb->kind, bb->anchor, bb->x, bb->w, bb->y,
+                               bb->h, bd->x, bd->w, tx);
+                        bad++;
+                    }
+                } else if (bb->anchor == BB_AN_ROOF) {
+                    const Building *bd = &w.buildings[bb->buildingIdx];
+                    f32 d1 = fabsf(bb->y + bb->h + 56.0f - bd->y);
+                    f32 d2 = fabsf(bb->y + bb->h + 44.0f - bd->y);
+                    if (bb->buildingIdx < 0 || (d1 > 6.0f && d2 > 6.0f)) {
+                        printf("FAIL seed %llu scenery %d: rooftop ad %d "
+                               "legs do not reach the roof\n",
+                               (unsigned long long)seed, sc, q);
+                        bad++;
+                    }
+                } else if (bb->anchor == BB_AN_POLE) {
+                    f32 m = fmodf(bb->x - 102.0f, 300.0f);
+                    if (m < 0.0f) m += 300.0f;
+                    if (m > 6.0f && m < 294.0f) {
+                        printf("FAIL seed %llu scenery %d: pole ad %d is "
+                               "not on a lamp arm\n",
+                               (unsigned long long)seed, sc, q);
+                        bad++;
+                    }
+                } else if (bb->anchor == BB_AN_GROUND) {
+                    if (fabsf(bb->y + bb->h - NF_Y_STREET) > 6.0f) {
+                        printf("FAIL seed %llu scenery %d: kiosk %d does "
+                               "not stand on the street line\n",
+                               (unsigned long long)seed, sc, q);
+                        bad++;
+                    }
+                }
+                if (bad > 4) break;
+            }
+        }
+        if (bbs) billboards_destroy(bbs);
         // v7: NO FLOATING SKYLINES — every silhouette of every parallax
         // layer stands exactly on its layer's ground line; the renderer
         // grounds that line with a haze bank down to the street (the owner
@@ -209,7 +279,9 @@ static int selftest_world(int seeds) {
     }
     printf("selftest-world: PASS — %d buildings, %d ramps across all 5 scenery "
            "layouts, all on the ground line, no road/footprint overlaps, "
-           "tier widths monotone (narrowing upward), deterministic\n",
+           "tier widths monotone (narrowing upward), every ad anchored "
+           "(wall/roof/pole/ground/holo, 6 px), no floating silhouettes, "
+           "deterministic\n",
            buildings, ramps);
     return 0;
 }
