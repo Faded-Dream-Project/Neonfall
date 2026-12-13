@@ -62,7 +62,7 @@ static void ground_tile_build(int li, Color base, Color mist, Color stub,
             DrawRectangle((int)(x + w * 0.3f), (int)(110.0f - bh + 5.0f), 2, 2,
                           (Color){ lightCol.r, lightCol.g, lightCol.b, 170 });
         }
-        x += w + 4.0f + (f32)((h >> 9) & 15);   // v9: denser skyline
+        x += w + 2.0f + (f32)((h >> 9) & 7);    // v10: round 2 — denser still
     }
     // mist streaks across the band
     for (int k = 0; k < 9; k++) {

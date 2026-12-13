@@ -367,8 +367,11 @@ static void draw_clouds(const SkyParams *p, int screenW, int screenH,
         f32 x = fmodf((h % 2000) + time * speed, span) - 450.0f;
         f32 y = (f32)screenH * (0.05f + ((h >> 8) % 30) / 100.0f);
         f32 w = 240.0f + (h >> 12 & 255);
-        f32 hgt = 34.0f + (h >> 6 & 31);
-        Color body = nf_fade(p->cloudCol, (u8)(95 * night));
+        f32 hgt = 34.0f + (f32)((h >> 6 & 31) * (h >> 18 & 7)) * 0.5f;
+        // v10 crop audit: the stacked ellipses read as flat pale blobs from
+        // the street framing — soften the bank (lower alpha, more height
+        // variance) so the clouds read as haze instead of discs
+        Color body = nf_fade(p->cloudCol, (u8)(58 * night));
         Color edge = nf_lerp_color(p->cloudCol, p->planetCol, 0.45f);
         // stacked ellipses = a bank; the top edge catches the light
         for (int e = 0; e < 4; e++) {
@@ -379,10 +382,10 @@ static void draw_clouds(const SkyParams *p, int screenW, int screenH,
         }
         DrawEllipse((int)(x - w * 0.12f), (int)(y - hgt * 0.30f),
                     (int)(w * 0.16f), (int)(hgt * 0.26f),
-                    nf_fade(edge, (u8)(120 * night)));
+                    nf_fade(edge, (u8)(78 * night)));
         DrawEllipse((int)(x + w * 0.14f), (int)(y - hgt * 0.26f),
                     (int)(w * 0.13f), (int)(hgt * 0.22f),
-                    nf_fade(edge, (u8)(105 * night)));
+                    nf_fade(edge, (u8)(68 * night)));
         nf_stats_add(NF_ST_SKY, 6);
     }
 }
