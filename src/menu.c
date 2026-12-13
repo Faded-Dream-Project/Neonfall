@@ -63,7 +63,12 @@ static const char *OPT_SEASON[]    = { "KEEP", "SUMMER", "AUTUMN", "WINTER" };
 static const char *OPT_ONOFF[]     = { "OFF", "ON" };
 static const char *OPT_RESOLUTIONS[] = { "1280x720", "1600x900", "1920x1080" };
 
-// section item tables (ival/fval point into g_settings) ----------------------
+// section item tables (ival/fval point into g_settings). The tables are
+// intentionally partially initialized (unused variant fields are zeroed by
+// the compiler), so the -Wmissing-field-initializers warning is suppressed
+// for exactly this block.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 static Item IT_DISPLAY[] = {
     { "WINDOW MODE",      W_CYCLE, OPT_WINMODE, 3, &g_settings.windowMode, NULL, NULL, 0, 0, 0, 0 },
     { "RESOLUTION",       W_CYCLE, OPT_RESOLUTIONS, 3, &g_settings.resolutionIdx, NULL, NULL, 0, 0, 0, 0 },
@@ -123,6 +128,8 @@ static Item *SEC_ITEMS[SEC_COUNT] = {
 static int SEC_ITEM_COUNT[SEC_COUNT] = {
     4, 9, 10, 9, 6, 2,
 };
+
+#pragma GCC diagnostic pop
 
 // menu state -----------------------------------------------------------------
 static struct { int section, item; bool open; } M = { 0, 0, false };
