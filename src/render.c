@@ -61,7 +61,7 @@ static void ground_tile_build(int li, Color base, Color mist, Color stub,
             DrawRectangle((int)(x + w * 0.3f), (int)(110.0f - bh + 5.0f), 2, 2,
                           (Color){ lightCol.r, lightCol.g, lightCol.b, 170 });
         }
-        x += w + 10.0f + (f32)((h >> 9) & 31);
+        x += w + 4.0f + (f32)((h >> 9) & 15);   // v9: denser skyline
     }
     // mist streaks across the band
     for (int k = 0; k < 9; k++) {
@@ -123,9 +123,11 @@ static void ground_palette(int scenery, int li, Color layerCol,
     case 3: *lightCol = (Color){ 170, 235, 240, 255 }; break;
     default: *lightCol = (Color){ 140, 235, 200, 255 }; break;
     }
-    *base = nf_lerp_color(layerCol, BLACK, 0.25f);
+    // v9 crop audit: the pale sceneries (orbital/cryo) read as big empty
+    // fields at zoom 2 — darken the plane, deepen the stubs
+    *base = nf_lerp_color(layerCol, BLACK, 0.38f);
     *mist = nf_lerp_color(layerCol, WHITE, 0.30f);
-    *stub = nf_lerp_color(layerCol, BLACK, 0.42f);
+    *stub = nf_lerp_color(layerCol, BLACK, 0.52f);
     (void)li;
 }
 
