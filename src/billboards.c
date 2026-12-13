@@ -857,12 +857,13 @@ void billboards_update(Billboards *b, const CameraState *cam,
 // v6: soft RECTANGULAR glow matching the sign shape (the old round discs
 // looked like saucers floating behind the panels). Three nested rects, each
 // wider than the panel and fainter — the glow hugs the sign edges.
-static void bb_glow(f32 sx, f32 sy, f32 sw, f32 sh, Color c, f32 a) {
+static void bb_glow(f32 sx, f32 sy, f32 sw, f32 sh, Color c, f32 a, f32 z) {
     if (a < 0.02f) return;
     static const f32 PAD[3] = { 7.0f, 16.0f, 30.0f };
     static const f32 K[3]  = { 0.42f, 0.26f, 0.13f };
     for (int i = 0; i < 3; i++) {
-        f32 p = PAD[i];
+        f32 p = PAD[i] * z;   // v9: world-scaled — the halo must keep its
+                              // size relative to the panel at every zoom
         DrawRectangle((int)(sx - p), (int)(sy - p),
                       (int)(sw + 2.0f * p) + 1, (int)(sh + 2.0f * p) + 1,
                       nf_fade(c, (u8)(a * 255.0f * K[i])));
@@ -871,12 +872,15 @@ static void bb_glow(f32 sx, f32 sy, f32 sw, f32 sh, Color c, f32 a) {
 
 // Draw one text line centered in a rect (the caller has already shrunk fs).
 static void ad_line_centered(const char *text, f32 sx, f32 sy, f32 sw, f32 sh,
-                             f32 fs, Color c) {
+                             f32 fs, Color c, f32 z) {
     // v5: shrink to fit — centered text used to draw at the caller's size
-    // and could clip both sides (the "PULSEC" screenshot)
+    // and could clip both sides (the "PULSEC" screenshot).
+    // v9: the 9 px readability floor is WORLD-scaled (was a constant SCREEN
+    // 9 px: at zoom 0.75 the floored text overflowed its panel and the
+    // overflow grew/shrank with zoom — caught by --selftest-zoom)
     f32 w = nf_text_size(text, fs).x;
-    if (w > sw - 8.0f && w > 0.01f)
-        fs = nf_maxf(9.0f, fs * (sw - 8.0f) / w);
+    if (w > sw - 8.0f * z && w > 0.01f)
+        fs = nf_maxf(9.0f * z, fs * (sw - 8.0f * z) / w);
     f32 w2 = nf_text_size(text, fs).x;
     nf_text_ex(text, (Vector2){ sx + (sw - w2) * 0.5f, sy + (sh - fs) * 0.5f },
                fs, c, fs * 0.06f);
@@ -1072,11 +1076,15 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
             (Rectangle){ (f32)sx, (f32)sy, sw, sh },
             bb->kind == BB_LED || bb->kind == BB_NEWS);
 
-        // v8: the support the ad hangs on, drawn before the panel
+        // v9 draw-level tag: set AFTER the supports/shadows (drawn above,
+        // before the colors existed) and around the glow calls below — the
+        // tagged geometry is the PANEL + TEXT, which is what the zoom gate
+        // asserts
         if (bb->anchor == BB_AN_WALL)
             bb_draw_wall_support(sx, sy, sw, sh, z, frame);
         else if (bb->anchor == BB_AN_ROOF)
             bb_draw_roof_brace(sx, sy, sw, sh, z);
+        nf_globj_object(nf_dbg_id('A', (u32)i));
 
         // panel + border for EVERY kind (the holo uses a translucent field)
         if (bb->kind == BB_HOLO) {
@@ -1102,12 +1110,19 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
         }
 
         if (bb->anchor == BB_AN_POLE) bb_draw_pole_arm(sx, sy, z);
+        nf_globj_object(0);   // v9: text/halo pieces are panel-relative by
+                              // construction (cached world layout); the
+                              // zoom gate asserts the panel bbox itself
 
         switch (bb->kind) {
         case BB_LED:
         case BB_NEWS: {
-            if (env->glowOn)
-                bb_glow(sx, sy, sw, sh, corp->primary, 0.10f * light);
+            if (env->glowOn) {
+                nf_globj_object(0);   // glow is a halo, not the
+                                      // tagged panel geometry
+                bb_glow(sx, sy, sw, sh, corp->primary, 0.10f * light, z);
+                nf_globj_object(nf_dbg_id('A', (u32)i));
+            }
             const char *text = (bb->kind == BB_NEWS) ? b->headline : bb->text;
             f32 fs = t.fs;
             // v8: scroll in WORLD units at a constant world-px/s speed —
@@ -1136,16 +1151,18 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
         case BB_PRICE: {
             f32 fs = t.fs;
             f32 logoSize = sh * 0.22f;
+            nf_globj_object(0);   // logo mark: decorative
             corps_draw_logo(bb->corp, sx + sw * 0.5f, sy + sh * 0.15f,
-                            logoSize, txt, light);
+                            logoSize, txt, light, z);
+            nf_globj_object(nf_dbg_id('A', (u32)i));
             char brand[48];
             const char *line;
             bb_split_message(bb->text, brand, sizeof(brand), &line);
             ad_line_centered(brand[0] ? brand : corp->name,   // v5: brand row
                              sx + 10, sy + sh * 0.26f, sw - 20,
-                             sh * 0.16f, nf_clampf(sh * 0.15f, 12.0f, 20.0f), txt);
+                             sh * 0.16f, nf_clampf(bb->h * 0.15f, 12.0f, 20.0f) * z, txt, z);
             ad_line_centered(line, sx + 10, sy + sh * 0.44f, sw - 20,
-                             sh * 0.24f, fs, txt);
+                             sh * 0.24f, fs, txt, z);
             // price countdown: 9999.99 -> real price, loops
             f32 cycle = fmodf(time * 0.55f + (bb->seed % 97) * 0.2f, 6.0f);
             int price = 9999 - (int)(cycle / 6.0f * 9500);
@@ -1155,12 +1172,12 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
                 char pr[32];
                 snprintf(pr, sizeof(pr), "%d CR", price);
                 ad_line_centered(pr, sx + 10, sy + sh * 0.66f, sw - 20,
-                                 sh * 0.28f, nf_clampf(sh * 0.26f, 22.0f, 46.0f),
-                                 priceCol);
+                                 sh * 0.28f, nf_clampf(bb->h * 0.26f, 22.0f, 46.0f) * z,
+                                 priceCol, z);
             } else {
                 ad_line_centered("BUY NOW", sx + 10, sy + sh * 0.66f, sw - 20,
-                                 sh * 0.28f, nf_clampf(sh * 0.24f, 20.0f, 42.0f),
-                                 txt);
+                                 sh * 0.28f, nf_clampf(bb->h * 0.24f, 20.0f, 42.0f) * z,
+                                 txt, z);
             }
             break;
         }
@@ -1175,12 +1192,14 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
             bb_split_message(bb->text, brand, sizeof(brand), &line);
             ad_line_centered(brand[0] ? brand : corp->name,   // v5: brand row
                              sx + pad, sy + sh * 0.50f, sw - 2 * pad,
-                             sh * 0.14f, nf_clampf(sh * 0.14f, 12.0f, 20.0f), txt);
-            ad_line_centered(line, sx + pad, ty, sw - 2 * pad, th, fs, txt);
+                             sh * 0.14f, nf_clampf(bb->h * 0.14f, 12.0f, 20.0f) * z, txt, z);
+            ad_line_centered(line, sx + pad, ty, sw - 2 * pad, th, fs, txt, z);
             // bouncing "product icon"
             f32 bounce = fabsf(sinf(time * 2.6f + (bb->seed % 71)));
             f32 byy = sy + sh * 0.62f + (1.0f - bounce) * sh * 0.16f;
-            corps_draw_logo(bb->corp, sx + sw * 0.5f, byy, sh * 0.16f, txt, light);
+            nf_globj_object(0);   // logo mark: decorative, not panel
+            corps_draw_logo(bb->corp, sx + sw * 0.5f, byy, sh * 0.16f, txt, light, z);
+            nf_globj_object(nf_dbg_id('A', (u32)i));
             draw_stars(sx + sw * 0.5f - 2.9f * sh * 0.075f, sy + sh * 0.9f,
                        sh * 0.075f, 3.6f + (bb->seed % 13) * 0.1f, txt);
             break;
@@ -1193,8 +1212,10 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
             const char *line;
             bb_split_message(bb->text, brand, sizeof(brand), &line);
             if (tm < 1.3f) {
+                nf_globj_object(0);   // logo mark: decorative, not panel
                 corps_draw_logo(bb->corp, sx + sw * 0.5f, sy + sh * 0.34f,
-                                sh * 0.3f, txt, light);
+                                sh * 0.3f, txt, light, z);
+                nf_globj_object(nf_dbg_id('A', (u32)i));
             } else if (tm < 2.0f) {
                 f32 w1 = nf_text_size(line, fs).x;
                 nf_text_ex(line, (Vector2){ sx + pad + (sw - 2 * pad - w1) * 0.5f,
@@ -1202,7 +1223,7 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
                            fs, txt, fs * 0.06f);
             } else {
                 ad_line_centered(corp->name, sx + pad, sy + 6,
-                                 sw - 2 * pad, sh * 0.56f, fs, txt);
+                                 sw - 2 * pad, sh * 0.56f, fs, txt, z);
             }
             break;
         }
@@ -1277,15 +1298,19 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
                               nf_fade(frame, (u8)(150 * fade)));
                 ad_line_centered(corp->name, sx + 2.0f, sy + sh - 17.0f,
                                  sw - 4.0f, 16.0f, t.brandFs,
-                                 nf_fade(txt, 220));
+                                 nf_fade(txt, 220), z);
             }
             break;
         }
         case BB_STREET: {
             // small neon shop sign: BRAND over TAGLINE, both rows traced
             // with a soft glow tube
-            if (env->glowOn)
-                bb_glow(sx, sy, sw, sh, corp->primary, 0.14f * light);
+            if (env->glowOn) {
+                nf_globj_object(0);   // glow is a halo, not the
+                                      // tagged panel geometry
+                bb_glow(sx, sy, sw, sh, corp->primary, 0.14f * light, z);
+                nf_globj_object(nf_dbg_id('A', (u32)i));
+            }
             f32 fs = t.fs;
             f32 flick = 0.86f + 0.14f * sinf(time * 11.0f + (bb->seed % 53));
             if (((bb->seed >> 7) & 7) == 0)   // some signs misfire
@@ -1299,7 +1324,7 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
                 nf_text_ex(t.l2, (Vector2){ sx + 6 + (sw - 12 - w2) * 0.5f,
                                             sy + 3 + h1 + (h1 - fs) * 0.5f }, fs, c, fs * 0.06f);
             } else {
-                ad_line_centered(bb->text, sx + 6, sy + 3, sw - 12, sh - 6, fs, c);
+                ad_line_centered(bb->text, sx + 6, sy + 3, sw - 12, sh - 6, fs, c, z);
             }
             break;
         }
@@ -1312,8 +1337,12 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
                               (int)(7 * z + 1.0f), (int)(56.0f * z + 1.0f),
                               (Color){ 34, 36, 46, 255 });
             }
-            if (env->glowOn)
-                bb_glow(sx, sy, sw, sh, corp->primary, 0.13f * light);
+            if (env->glowOn) {
+                nf_globj_object(0);   // glow is a halo, not the
+                                      // tagged panel geometry
+                bb_glow(sx, sy, sw, sh, corp->primary, 0.13f * light, z);
+                nf_globj_object(nf_dbg_id('A', (u32)i));
+            }
             f32 fs = t.fs;
             f32 pad = bb_kind_pad(BB_ROOFTOP);
             f32 th = sh - 2 * pad;
@@ -1325,7 +1354,7 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
                                             sy + pad + th * 0.5f + fs * 0.14f }, fs, txt, fs * 0.06f);
             } else {
                 ad_line_centered(bb->text, sx + pad, sy + pad, sw - 2 * pad, th,
-                                 fs, txt);
+                                 fs, txt, z);
             }
             // blinking corner beacons
             bool on = fmodf(time * 1.4f + (bb->seed % 29) * 0.31f, 2.0f) < 0.7f;
@@ -1344,21 +1373,27 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
             f32 flick = 0.85f + 0.15f * sinf(time * 9.0f + (bb->seed % 47));
             corps_draw_logo(bb->corp, sx + sw * 0.5f, sy + sh * 0.44f,
                             nf_minf(sw, sh) * 0.30f,
-                            nf_fade(corp->logo, (u8)(225 * light * flick)), light);
+                            nf_fade(corp->logo, (u8)(225 * light * flick)), light, z);
             break;
         }
         case BB_KIOSK: {
             // freestanding totem: plinth + tall panel, logo over BRAND over
             // TAGLINE over a price countdown
-            if (env->glowOn)
-                bb_glow(sx, sy, sw, sh, corp->primary, 0.12f * light);
+            if (env->glowOn) {
+                nf_globj_object(0);   // glow is a halo, not the
+                                      // tagged panel geometry
+                bb_glow(sx, sy, sw, sh, corp->primary, 0.12f * light, z);
+                nf_globj_object(nf_dbg_id('A', (u32)i));
+            }
             f32 fs = t.fs;
+            nf_globj_object(0);   // logo mark: decorative
             corps_draw_logo(bb->corp, sx + sw * 0.5f, sy + sh * 0.15f,
-                            sh * 0.085f, txt, light);
+                            sh * 0.085f, txt, light, z);
+            nf_globj_object(nf_dbg_id('A', (u32)i));
             ad_line_centered(t.l1, sx + 6, sy + sh * 0.24f, sw - 12,
-                             sh * 0.17f, fs, txt);
+                             sh * 0.17f, fs, txt, z);
             ad_line_centered(t.l2[0] ? t.l2 : t.l1, sx + 6, sy + sh * 0.43f,
-                             sw - 12, sh * 0.22f, fs, txt);
+                             sw - 12, sh * 0.22f, fs, txt, z);
             f32 cycle = fmodf(time * 0.55f + (bb->seed % 97) * 0.2f, 6.0f);
             Color priceCol = nf_fade((Color){ 255, 220, 80, 255 },
                                     (u8)(235 * light));
@@ -1367,12 +1402,12 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
                 char pr[32];
                 snprintf(pr, sizeof(pr), "%d CR", price);
                 ad_line_centered(pr, sx + 6, sy + sh * 0.68f, sw - 12,
-                                 sh * 0.20f, nf_clampf(sh * 0.09f, 18.0f, 40.0f),
-                                 priceCol);
+                                 sh * 0.20f, nf_clampf(bb->h * 0.09f, 18.0f, 40.0f) * z,
+                                 priceCol, z);
             } else {
                 ad_line_centered("BUY NOW", sx + 6, sy + sh * 0.68f, sw - 12,
-                                 sh * 0.20f, nf_clampf(sh * 0.09f, 18.0f, 40.0f),
-                                 txt);
+                                 sh * 0.20f, nf_clampf(bb->h * 0.09f, 18.0f, 40.0f) * z,
+                                 txt, z);
             }
             // v8: plinth — a freestanding totem stands on its own base
             DrawRectangle((int)(sx - sw * 0.09f), (int)(sy + sh - 4.0f * z),
@@ -1405,10 +1440,14 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
                 DrawLineEx(p2, p3, 2.0f, frame);
                 DrawLineEx(p3, p0, 2.0f, frame);
             }
-            if (env->glowOn)
-                bb_glow(sx, sy, sw, sh, corp->primary, 0.12f * light);
+            if (env->glowOn) {
+                nf_globj_object(0);   // glow is a halo, not the
+                                      // tagged panel geometry
+                bb_glow(sx, sy, sw, sh, corp->primary, 0.12f * light, z);
+                nf_globj_object(nf_dbg_id('A', (u32)i));
+            }
             corps_draw_logo(bb->corp, cx, sy + sh * 0.26f, sh * 0.16f,
-                            nf_fade(corp->logo, (u8)(210 * light)), light);
+                            nf_fade(corp->logo, (u8)(210 * light)), light, z);
             f32 fs = t.fs;
             char brand[48];
             const char *line;
@@ -1416,10 +1455,10 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
             ad_line_centered(brand[0] ? brand : corp->name,   // v6: >= 12px
                              sx + 8, sy + sh * 0.38f, sw - 16,
                              sh * 0.14f, t.brandFs,
-                             nf_fade(corp->logo, (u8)(210 * light)));
+                             nf_fade(corp->logo, (u8)(210 * light)), z);
             ad_line_centered(line, sx + 8, sy + sh * 0.54f, sw - 16,
                              sh * 0.38f, fs,
-                             nf_fade(corp->logo, (u8)(190 * light)));
+                             nf_fade(corp->logo, (u8)(190 * light)), z);
             break;
         }
         default:

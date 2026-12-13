@@ -9,6 +9,7 @@
 #include "ground.h"
 #include "environment.h"
 #include "scenery.h"
+#include "stats.h"
 
 #include "raylib.h"
 
@@ -262,9 +263,104 @@ void ground_draw_back(const World *w, const CameraState *cam,
 }
 
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// v9: GROUNDED STREET PROPS (junction boxes, bollard pairs, cable spools +
+// traffic signs). Same hash cells as the old foreground layer, but drawn in
+// the MAIN layer (parallax 1.0) with the base EXACTLY on the sidewalk
+// surface line. All screen positions are origin + world * zoom — zoom is
+// applied EXACTLY ONCE (the old code multiplied an already-screen x by zoom
+// a second time: props slid/vanished with zoom). Every prop gets a base
+// shadow and a footing plate so it reads as planted.
+void ground_draw_street_props(const World *w, const CameraState *cam,
+                              int screenW, int screenH, f32 time) {
+    nf_globj_object(0);   // v9: never inherit another section's tag
+
+    (void)w;
+    WorldRect vis = cam_visible_rect(cam, NF_PARALLAX_MAIN, screenW, screenH);
+    f32 zoom = cam->zoom;
+    Vector2 origin = { screenW * 0.5f - cam->x * zoom,
+                       screenH * 0.5f - cam->y * zoom };
+    f32 base = NF_Y_STREET;               // the sidewalk surface line
+    f32 cell = 460.0f;
+    i32 i0 = (i32)floorf((vis.x - 140.0f) / cell) - 1;
+    i32 i1 = (i32)ceilf((vis.x + vis.w + 140.0f) / cell) + 1;
+    Color metal = { 7, 8, 14, 255 };
+    Color metal2 = { 16, 18, 26, 255 };
+
+    for (i32 i = i0; i <= i1; i++) {
+        u32 h = nf_hash_u32((u32)i * 2654435761u);
+        f32 x = i * cell + (h & 63) * 5.0f;
+        u32 variant = (h >> 4) & 3;
+        if (variant == 3) continue;          // empty cell (steam lives in
+                                             // the out-of-focus layer)
+        nf_globj_object(nf_dbg_id('G', (u32)i));   // v9 draw-level tag
+        f32 sx = origin.x + x * zoom;        // screen x, zoom ONCE
+        f32 by = origin.y + base * zoom;     // screen base (sidewalk line)
+
+        // base shadow + footing plate: the same for every grounded prop
+        DrawEllipse(sx, by, 20.0f * zoom, 2.6f * zoom,
+                    (Color){ 0, 0, 0, 70 });
+        DrawRectangle((int)(sx - 16.0f * zoom), (int)(by - 2.0f * zoom),
+                      (int)(32.0f * zoom) + 1, (int)(2.0f * zoom) + 1, metal2);
+
+        switch (variant) {
+        case 0: {  // junction box with hazard stripe + status LED
+            f32 w = 34.0f, hh = 46.0f;
+            DrawRectangle((int)(sx - w * 0.5f * zoom), (int)(by - 6.0f * zoom - hh * zoom),
+                          (int)(w * zoom) + 1, (int)(hh * zoom) + 1, metal);
+            DrawRectangle((int)(sx - w * 0.5f * zoom), (int)(by - 6.0f * zoom - hh * zoom),
+                          (int)(w * zoom) + 1, (int)(3.0f * zoom) + 1, metal2);
+            bool on = fmodf(time * 0.8f + (h & 15) * 0.3f, 1.6f) < 0.5f;
+            DrawRectangle((int)(sx + 8.0f * zoom), (int)(by - 36.0f * zoom),
+                          3, 3, on ? (Color){ 90, 255, 140, 230 }
+                                   : (Color){ 40, 90, 60, 120 });
+            break;
+        }
+        case 1: {  // bollard pair with worn reflector tops
+            for (int k = 0; k < 2; k++) {
+                f32 px = sx + (k ? 26.0f : -30.0f) * zoom;
+                DrawRectangle((int)px, (int)(by - 34.0f * zoom),
+                              (int)(6.0f * zoom) + 1, (int)(34.0f * zoom) + 1, metal);
+                DrawRectangle((int)px, (int)(by - 34.0f * zoom),
+                              (int)(6.0f * zoom) + 1, (int)(4.0f * zoom) + 1,
+                              (Color){ 120, 60, 40, 255 });
+                // small footing plate per bollard
+                DrawRectangle((int)(px - 2.0f * zoom), (int)(by - 2.0f * zoom),
+                              (int)(10.0f * zoom) + 1, (int)(2.0f * zoom) + 1, metal2);
+            }
+            break;
+        }
+        case 2: {  // cable spool + a small traffic sign on a short post
+            // sign: post + blue head (the owner's screenshot sign)
+            DrawRectangle((int)(sx + 30.0f * zoom), (int)(by - 96.0f * zoom),
+                          (int)(3.0f * zoom) + 1, (int)(96.0f * zoom) + 1, metal);
+            DrawRectangle((int)(sx + 24.0f * zoom), (int)(by - 120.0f * zoom),
+                          (int)(16.0f * zoom) + 1, (int)(24.0f * zoom) + 1,
+                          (Color){ 20, 40, 60, 255 });
+            DrawRectangleLines((int)(sx + 24.0f * zoom), (int)(by - 120.0f * zoom),
+                               (int)(16.0f * zoom) + 1, (int)(24.0f * zoom) + 1,
+                               (Color){ 90, 200, 255, 140 });
+            // spool beside the post
+            DrawRectangle((int)(sx - 14.0f * zoom), (int)(by - 40.0f * zoom),
+                          (int)(28.0f * zoom) + 1, (int)(40.0f * zoom) + 1, metal2);
+            DrawLine((int)(sx - 10.0f * zoom), (int)(by - 40.0f * zoom),
+                     (int)(sx - 10.0f * zoom), (int)by, metal);
+            DrawLine((int)(sx + 10.0f * zoom), (int)(by - 40.0f * zoom),
+                     (int)(sx + 10.0f * zoom), (int)by, metal);
+            break;
+        }
+        default:
+            break;
+        }
+    }
+    nf_globj_object(0);
+}
+
 // Per-scenery street-level props (drawn after the roads, in front).
 void ground_draw_props(const World *w, const CameraState *cam,
                        int screenW, int screenH, f32 time, const Env *env) {
+    nf_globj_object(0);   // v9: never inherit another section's tag
+
     (void)w;   // props are position-hashed; the lighthouse is a fixed landmark
     if (scenery_current() != 4) return;   // SUNKEN HARBOR: cranes + lighthouse
     WorldRect vis = cam_visible_rect(cam, NF_PARALLAX_MAIN, screenW, screenH);
@@ -284,6 +380,7 @@ void ground_draw_props(const World *w, const CameraState *cam,
         if (nf_dbg_active())
             nf_dbg_rec(nf_dbg_id('O', (u32)c * 4u), vx(&v, cx), vy(&v, base),
                        mastH * v.zoom);
+        nf_globj_object(nf_dbg_id('O', (u32)c * 4u));   // v9 draw-level tag
         Color steel = (Color){ 74, 82, 96, 255 };
         int sx = (int)vx(&v, cx);
         int sy = (int)vy(&v, base);
@@ -316,6 +413,7 @@ void ground_draw_props(const World *w, const CameraState *cam,
                       nf_maxf(2.0f, 3.0f * z),
                       nf_fade((Color){ 255, 200, 90, 255 },
                               (u8)(230 * env->neon)));
+        nf_globj_object(0);   // container stacks follow
     }
 
     // container stacks between the cranes

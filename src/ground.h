@@ -24,6 +24,13 @@ void ground_draw_back(const World *w, const CameraState *cam,
 // buildings (harbor cranes, container stacks, the lighthouse with its
 // sweeping beam; foundry pipe bridges are in buildings.c). Only the
 // sceneries that own them draw anything.
+// v9: grounded street furniture — MAIN layer (parallax 1.0), base exactly
+// on the sidewalk surface line, each prop with a footing + base shadow so
+// it can never float or drift with zoom/camera height (the old foreground
+// layer had parallax 1.35 AND a double-zoom bug in its draw math)
+void ground_draw_street_props(const World *w, const CameraState *cam,
+                              int screenW, int screenH, f32 time);
+
 void ground_draw_props(const World *w, const CameraState *cam,
                        int screenW, int screenH, f32 time, const struct Env *env);
 

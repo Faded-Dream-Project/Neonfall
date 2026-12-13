@@ -668,7 +668,7 @@ static void draw_logo(const Building *b, const World *w, const Env *env, f32 dl,
     f32 cy = b->y + (b->isMega ? b->h * 0.16f : b->h * 0.14f);
     f32 size = (b->isMega ? 74.0f : 17.0f) * zoom;
     corps_draw_logo(d->corpIndex, vx(v, cx), vy(v, cy), size,
-                    nf_fade(corps_get(d->corpIndex)->primary, (u8)(235.0f * env->neon * dl)), env->neon);
+                    nf_fade(corps_get(d->corpIndex)->primary, (u8)(235.0f * env->neon * dl)), env->neon, zoom);
 }
 // ---------------------------------------------------------------------------
 // FOUNDRY pipe bridges: horizontal pipe runs connecting neighboring
@@ -698,6 +698,8 @@ void buildings_draw_pipes(const World *w, const CameraState *cam,
         if (a->shape == BSHAPE_DOME || b->shape == BSHAPE_DOME) continue;
         f32 gap = b->x - (a->x + a->w);
         if (gap < 8.0f || gap > 220.0f) continue;
+        nf_globj_object(nf_dbg_id('Q', (u32)i));   // v9 draw-level tag
+
         f32 hMin = nf_maxf(a->y, b->y);
         if (hMin > NF_Y_BUILD_BASE - 120.0f) continue;   // too low to matter
         u32 hsh = nf_hash_u32(a->seed ^ b->seed);
@@ -753,6 +755,7 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
         if (nf_dbg_active())
             nf_dbg_rec(nf_dbg_id('B', (u32)i), vx(v, b->x), vy(v, b->y + b->h),
                        b->w * zoom);
+        nf_globj_object(nf_dbg_id('B', (u32)i));   // v9 draw-level tag
         Tier tiers[3];
         int nTiers = build_tiers(b, tiers, 3);
         if (nTiers == 0) continue;
@@ -961,5 +964,8 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
         }
         draw_shape_tops(b, &tiers[0], time, env, dl, v);
         draw_logo(b, w, env, dl, zoom, v);
+        nf_globj_object(0);   // facade extras follow
+    nf_globj_object(0);   // v9: post-pipe sections follow
+
     }
 }

@@ -7,6 +7,7 @@
 // ---------------------------------------------------------------------------
 #include "roads.h"
 #include "environment.h"
+#include "stats.h"
 #include "scenery.h"
 
 #include "raylib.h"
@@ -94,6 +95,7 @@ static void draw_highway(const View *v, WorldRect vis, f32 y, f32 thick,
         if (nf_dbg_active())
             nf_dbg_rec(nf_dbg_id('P', (u32)p * 2u + (u32)(y > 4000.0f)),
                        vx(v, pg.x), vy(v, pg.y), pg.w * fat);
+        nf_globj_object(nf_dbg_id('P', (u32)p * 2u + (u32)(y > 4000.0f)));
         // column (thicker at overview: fewer, heavier bents)
         DrawRectangle((int)vx(v, pg.x - pg.w * (fat - 1.0f) * 0.5f),
                       (int)vy(v, pg.y),
@@ -152,6 +154,7 @@ static void draw_highway(const View *v, WorldRect vis, f32 y, f32 thick,
                               (int)nf_maxf(2.0f, 3.0f * z),
                               nf_fade((Color){ 90, 255, 140, 255 }, A));
         }
+        nf_globj_object(0);   // v9: deck bands follow, not the pillar
     }
 
     // deck
@@ -209,6 +212,8 @@ static void draw_ramp(const View *v, f32 bx, f32 yTop, f32 yBot, Color deck) {
 
 void roads_draw(const World *w, const CameraState *cam, int screenW, int screenH,
                 f32 time, const Env *env) {
+    nf_globj_object(0);   // v9: never inherit another section's tag
+
     WorldRect vis = cam_visible_rect(cam, NF_PARALLAX_MAIN, screenW, screenH);
     View view = { { screenW * 0.5f - cam->x * cam->zoom,
                     screenH * 0.5f - cam->y * cam->zoom }, cam->zoom };
@@ -356,10 +361,12 @@ void roads_draw(const World *w, const CameraState *cam, int screenW, int screenH
         if (nf_dbg_active())
             nf_dbg_rec(nf_dbg_id('L', (u32)l), vx(v, lx),
                        vy(v, NF_Y_STREET - 4.0f), 54.0f * v->zoom);
+        nf_globj_object(nf_dbg_id('L', (u32)l));   // v9 draw-level tag
         DrawLine((int)vx(v, lx), (int)vy(v, NF_Y_STREET - 4.0f),
                  (int)vx(v, lx), (int)vy(v, NF_Y_STREET - 58.0f), (Color){ 55, 60, 78, 255 });
         DrawCircle((int)vx(v, lx), (int)vy(v, NF_Y_STREET - 60.0f), 2.6f * z,
                    nf_fade((Color){ 255, 236, 190, 255 }, (u8)(240 * dl)));
+        nf_globj_object(0);   // v9: the lamp loop ends here
         DrawCircle((int)vx(v, lx), (int)vy(v, NF_Y_STREET - 60.0f), 11.0f * z,
                    nf_fade((Color){ 255, 236, 190, 255 }, (u8)(26 * dl)));
     }

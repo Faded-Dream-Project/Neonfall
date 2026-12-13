@@ -176,6 +176,9 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
                                  (u32)i),
                        origin.x + it->x * zoom, origin.y + it->y * zoom,
                        it->w * zoom);
+        nf_globj_object(nf_dbg_id('I',
+                                  (u32)(l->parallax * 100.0f) * 100000u +
+                                  (u32)i));   // v9: DRAW-level tagging
 
         Color col;
         if (l->parallax < 0.2f)       col = (Color){ 12, 9, 26, 255 };
@@ -308,7 +311,8 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
         if (it->kind >= 2) {
             bool on = fmodf(time * 0.7f + (it->seed % 71) * 0.13f, 1.8f) < 0.25f;
             if (on && env->neon > 0.2f)
-                DrawCircle(sx + sw / 2, sy - 3, 2.0f,
+                DrawCircle(sx + sw / 2, (int)(sy - 3.0f * zoom),
+                           2.0f * zoom,
                            nf_fade((Color){ 255, 60, 60, 255 },
                                    (u8)(220 * env->neon)));
         }
@@ -341,6 +345,9 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
     // floated like mushrooms over a void (owner review of orbital_6 &
     // friends). The bank fades to transparent, nearer layers paint over it,
     // and buildings + the street close the bottom of the frame.
+    nf_globj_object(0);   // v9: the haze bank + tiles are NOT sil items —
+                          // clear before them (the full-screen-width bank
+                          // gradient polluted the last item's bbox)
     f32 gy = origin.y + l->baseY * zoom;
     if (gy < (f32)screenH && gy > -4.0f) {
         f32 bankH = (f32)screenH * (0.30f + 0.34f * (1.0f - l->parallax));
@@ -364,6 +371,7 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
         ground_tile_draw(li, gy, zoom, origin, 235.0f * nightFade, screenW);
         nf_stats_add(NF_ST_SIL, 1);
     }
+    nf_globj_object(0);   // v9: ALWAYS clear — no leak into later sections
 }
 
 // ---------------------------------------------------------------------------
@@ -391,6 +399,14 @@ f32 render_foreground_prop_height(i32 i) {
 f32 render_foreground_max_height(void) { return NF_FG_MAX_HEIGHT; }
 
 static void draw_foreground(const CameraState *cam, int screenW, int screenH, f32 time) {
+    // v9: OUT-OF-FOCUS layer (parallax 1.35) — ONLY what is intentionally
+    // not grounded: steam plumes (and screen-edge blurs). Every grounded
+    // prop (junction boxes, bollards, cable spools, traffic signs) moved to
+    // ground_draw_street_props: main layer, parallax 1.0, base exactly on
+    // the sidewalk line. The old grounded cases here also multiplied an
+    // already-screen x by zoom a second time — the props slid/vanished with
+    // zoom (owner screenshots; the draw-level --selftest-zoom now fails on
+    // exactly that pattern, proven before the fix).
     f32 p = NF_PARALLAX_FOREGROUND;
     WorldRect vis = cam_visible_rect(cam, p, screenW, screenH);
     f32 zoom = cam->zoom;
@@ -401,8 +417,6 @@ static void draw_foreground(const CameraState *cam, int screenW, int screenH, f3
 
     i32 i0 = (i32)floorf((vis.x - 140.0f) / cell) - 1;
     i32 i1 = (i32)ceilf((vis.x + vis.w + 140.0f) / cell) + 1;
-    Color metal = { 7, 8, 14, 255 };
-    Color metal2 = { 16, 18, 26, 255 };
 
     for (i32 i = i0; i <= i1; i++) {
         u32 h = nf_hash_u32((u32)i * 2654435761u);
@@ -411,52 +425,8 @@ static void draw_foreground(const CameraState *cam, int screenW, int screenH, f3
         f32 syBase = origin.y + baseY * zoom;
         if (nf_dbg_active())
             nf_dbg_rec(nf_dbg_id('O', (u32)i + 1000000u), sx, syBase,
-                       zoom);   // size field unused: props are hash-shaped
-
-        switch ((h >> 4) & 3) {
-        case 0: {  // junction box with hazard stripe + status LED
-            f32 w = 34.0f, hh = 46.0f;
-            DrawRectangle((int)((sx - w * 0.5f) * zoom), (int)(syBase - hh * zoom),
-                          (int)(w * zoom) + 1, (int)(hh * zoom) + 1, metal);
-            DrawRectangle((int)((sx - w * 0.5f) * zoom), (int)(syBase - hh * zoom),
-                          (int)(w * zoom) + 1, (int)(3.0f * zoom) + 1, metal2);
-            bool on = fmodf(time * 0.8f + (h & 15) * 0.3f, 1.6f) < 0.5f;
-            DrawRectangle((int)((sx + 8.0f) * zoom), (int)(syBase - 30.0f * zoom),
-                          3, 3, on ? (Color){ 90, 255, 140, 230 }
-                                   : (Color){ 40, 90, 60, 120 });
-            break;
-        }
-        case 1: {  // bollard pair with worn reflectors
-            for (int k = 0; k < 2; k++) {
-                f32 bx = sx + (k ? 26.0f : -30.0f);
-                DrawRectangle((int)(bx * zoom), (int)(syBase - 34.0f * zoom),
-                              (int)(6.0f * zoom) + 1, (int)(34.0f * zoom) + 1, metal);
-                DrawRectangle((int)(bx * zoom), (int)(syBase - 34.0f * zoom),
-                              (int)(6.0f * zoom) + 1, (int)(4.0f * zoom) + 1,
-                              (Color){ 120, 60, 40, 255 });
-            }
-            break;
-        }
-        case 2: {  // cable spool + a small traffic sign on a short post
-            DrawRectangle((int)((sx - 14.0f) * zoom), (int)(syBase - 40.0f * zoom),
-                          (int)(28.0f * zoom) + 1, (int)(40.0f * zoom) + 1, metal2);
-            DrawLine((int)((sx - 10.0f) * zoom), (int)(syBase - 40.0f * zoom),
-                    (int)((sx - 10.0f) * zoom), (int)syBase, metal);
-            DrawLine((int)((sx + 10.0f) * zoom), (int)(syBase - 40.0f * zoom),
-                    (int)((sx + 10.0f) * zoom), (int)syBase, metal);
-            DrawRectangle((int)((sx + 30.0f) * zoom), (int)(syBase - 96.0f * zoom),
-                          (int)(3.0f * zoom) + 1, (int)(96.0f * zoom) + 1, metal);
-            DrawRectangle((int)((sx + 24.0f) * zoom), (int)(syBase - 120.0f * zoom),
-                          (int)(16.0f * zoom) + 1, (int)(24.0f * zoom) + 1,
-                          (Color){ 20, 40, 60, 255 });
-            DrawRectangleLines((int)((sx + 24.0f) * zoom), (int)(syBase - 120.0f * zoom),
-                               (int)(16.0f * zoom) + 1, (int)(24.0f * zoom) + 1,
-                               (Color){ 90, 200, 255, 140 });
-            break;
-        }
-        default:
-            break;
-        }
+                       zoom);   // size field unused: steam is hash-shaped
+        nf_globj_object(nf_dbg_id('O', (u32)i + 1000000u));
 
         // steam vents near the ground (kept from the old layer, shorter rise)
         if (((h >> 3) & 3) == 0) {
@@ -473,6 +443,7 @@ static void draw_foreground(const CameraState *cam, int screenW, int screenH, f3
             }
         }
     }
+    nf_globj_object(0);
 }
 
 // ---------------------------------------------------------------------------
@@ -498,6 +469,8 @@ static void render_scene(App *app) {
     roads_draw(&app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);
     ground_draw_props(&app->world, &app->cam, app->screenW, app->screenH,
                       app->time, &app->env);
+    ground_draw_street_props(&app->world, &app->cam, app->screenW, app->screenH,
+                             app->time);
     billboards_draw(app->bills, &app->world, &app->cam, app->screenW, app->screenH,
                     app->time, &app->env, hudPanels, hudPanelCount);
     traffic_draw(app->traffic, &app->world, &app->cam, app->screenW, app->screenH, app->time, &app->env);

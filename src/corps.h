@@ -48,7 +48,8 @@ const Corp *corps_get(int id);            // id in [0, NF_CORP_COUNT)
 
 // Draw the corp logo centered at (x, y) with half-size `size`.
 // tint.a == 0 uses the corp's own logo color.
-void corps_draw_logo(int id, f32 x, f32 y, f32 size, Color tint, f32 glow);
+void corps_draw_logo(int id, f32 x, f32 y, f32 size, Color tint, f32 glow,
+                     f32 z);
 
 // Fictional corporate-rivalry headline for the news ticker. Fills `out`
 // (n bytes) from a template with random corps/products/figures. Purely

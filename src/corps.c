@@ -114,11 +114,15 @@ void corps_next_headline(Rng *r, char *out, int n) {
     out[o] = '\0';
 }
 
-void corps_draw_logo(int id, f32 x, f32 y, f32 size, Color tint, f32 glow) {
+void corps_draw_logo(int id, f32 x, f32 y, f32 size, Color tint, f32 glow,
+                     f32 z) {
     (void)glow;
     const Corp *c = corps_get(id);
     Color col = tint.a > 0 ? tint : c->primary;
     f32 s = size * 0.5f;   // half-size
+    // v9: line thickness scales with zoom (was a constant 2 screen px — the
+    // logo's outline weight changed relative to its panel across zooms)
+    f32 lw = nf_maxf(1.0f, 2.0f * z);
 
     switch (c->logoKind) {
     case LOGO_SHIELD: {
@@ -129,11 +133,11 @@ void corps_draw_logo(int id, f32 x, f32 y, f32 size, Color tint, f32 glow) {
         };
         DrawLineStrip(pts, 6, col);
         DrawLineEx((Vector2){ x - s * 0.4f, y + s * 0.45f },
-                   (Vector2){ x, y - s * 0.35f }, 2.0f, col);
+                   (Vector2){ x, y - s * 0.35f }, lw, col);
         DrawLineEx((Vector2){ x, y - s * 0.35f },
-                   (Vector2){ x + s * 0.4f, y + s * 0.45f }, 2.0f, col);
+                   (Vector2){ x + s * 0.4f, y + s * 0.45f }, lw, col);
         DrawLineEx((Vector2){ x - s * 0.4f, y + s * 0.1f },
-                   (Vector2){ x + s * 0.4f, y + s * 0.1f }, 2.0f, col);
+                   (Vector2){ x + s * 0.4f, y + s * 0.1f }, lw, col);
         break;
     }
     case LOGO_HEX: {
@@ -144,7 +148,7 @@ void corps_draw_logo(int id, f32 x, f32 y, f32 size, Color tint, f32 glow) {
             pts[i] = (Vector2){ x + cosf(a) * s, y + sinf(a) * s };
         }
         DrawLineStrip(pts, 6, col);
-        DrawLineEx(pts[0], pts[5], 1.5f, col);
+        DrawLineEx(pts[0], pts[5], lw, col);
         DrawCircleLines((int)x, (int)y, s * 0.35f, col);
         DrawPixel((int)x, (int)y, col);
         break;
@@ -152,9 +156,9 @@ void corps_draw_logo(int id, f32 x, f32 y, f32 size, Color tint, f32 glow) {
     case LOGO_GATE: {
         // torii-style gate + rising bar
         DrawLineEx((Vector2){ x - s, y - s * 0.7f }, (Vector2){ x + s, y - s * 0.7f }, 3.0f, col);
-        DrawLineEx((Vector2){ x - s * 0.75f, y - s }, (Vector2){ x - s * 0.75f, y + s }, 2.0f, col);
-        DrawLineEx((Vector2){ x + s * 0.75f, y - s }, (Vector2){ x + s * 0.75f, y + s }, 2.0f, col);
-        DrawLineEx((Vector2){ x - s * 0.55f, y - s * 0.25f }, (Vector2){ x + s * 0.55f, y - s * 0.25f }, 2.0f, col);
+        DrawLineEx((Vector2){ x - s * 0.75f, y - s }, (Vector2){ x - s * 0.75f, y + s }, lw, col);
+        DrawLineEx((Vector2){ x + s * 0.75f, y - s }, (Vector2){ x + s * 0.75f, y + s }, lw, col);
+        DrawLineEx((Vector2){ x - s * 0.55f, y - s * 0.25f }, (Vector2){ x + s * 0.55f, y - s * 0.25f }, lw, col);
         DrawLineEx((Vector2){ x - s * 0.2f, y + s * 0.9f }, (Vector2){ x + s * 0.2f, y + s * 0.9f }, 3.0f, col);
         break;
     }
@@ -217,7 +221,7 @@ void corps_draw_logo(int id, f32 x, f32 y, f32 size, Color tint, f32 glow) {
             pts[i] = (Vector2){ x + cosf(t) * s, y - sinf(t) * s };
         }
         DrawLineStrip(pts, 13, col);
-        DrawLineEx((Vector2){ x, y + s }, (Vector2){ x, y - s * 0.6f }, 2.0f, col);
+        DrawLineEx((Vector2){ x, y + s }, (Vector2){ x, y - s * 0.6f }, lw, col);
         for (int i = 1; i <= 3; i++) {
             f32 yy = y + s - (s * 1.6f) * (f32)i / 4.0f;
             DrawLineEx((Vector2){ x - s * 0.35f, yy }, (Vector2){ x + s * 0.35f, yy }, 1.0f, nf_fade(col, 160));
