@@ -281,6 +281,18 @@ bool traffic_car_lit(const Traffic *t, int idx) {
     return c->active && c->level != 4;   // the ferry is a boat: no lights
 }
 
+f32 traffic_car_x(const Traffic *t, int idx) {
+    if (idx < 0 || idx >= NF_CARS_MAX || !t->cars[idx].active) return 0.0f;
+    return t->cars[idx].x;
+}
+
+int traffic_active_count(const Traffic *t) {
+    int n = 0;
+    for (int i = 0; i < NF_CARS_MAX; i++)
+        if (t->cars[i].active) n++;
+    return n;
+}
+
 bool traffic_car_flying(const Traffic *t, int idx) {
     if (idx < 0 || idx >= NF_CARS_MAX) return false;
     return t->cars[idx].level == 3;      // hover pods: beams, no road pool

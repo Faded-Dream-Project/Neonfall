@@ -241,3 +241,7 @@ void people_draw(const People *p, const World *w, const CameraState *cam,
         }
     }
 }
+
+int people_active_count(const People *p) {
+    return p->activeCount;   // v10: sim gate (tracked by every update)
+}

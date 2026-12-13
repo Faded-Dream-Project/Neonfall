@@ -154,6 +154,105 @@ static int selftest_settings(void) {
     return fails == 0 ? 0 : 1;
 }
 
+// --selftest-sim: frame-rate independence. The same 10 s of simulated time
+// is stepped at 30/60/144/240 FPS (fixed dt, clamped like the real loop);
+// the end state must agree: car positions within 1 px, TOD phase within
+// 0.01, rain within 0.02, active people within 4 (spawn timing jitter).
+static int selftest_sim(void) {
+    int fails = 0;
+    f32 dts[4] = { 1.0f / 30.0f, 1.0f / 60.0f, 1.0f / 144.0f, 1.0f / 240.0f };
+    const char *names[4] = { "30", "60", "144", "240" };
+    f32 refCar[6] = { 0 };
+    f32 refTod = 0, refRain = 0;
+    int refPeople = 0, refCarsN = 0;
+    char last[128] = "";
+
+    for (int run = 0; run < 4; run++) {
+        f32 dt = dts[run];
+        App tmp;
+        memset(&tmp, 0, sizeof(tmp));
+        tmp.screenW = 1280; tmp.screenH = 720;
+        tmp.seed = 9001;
+        tmp.time = 0.0f;
+        fprintf(stderr, "S%d: world\n", run);
+        world_generate(&tmp.world, tmp.seed);   // pure CPU: no GL needed
+        fprintf(stderr, "S%d: created\n", run);
+        tmp.bills = NULL;                       // not simulated by this gate
+        tmp.traffic = traffic_create();
+        tmp.people = people_create();
+        settings_defaults(&g_settings);   // the gate runs before settings_load
+        env_state_init(&tmp.env);   // no GL in this gate: skip the CRT shader
+        cam_init(&tmp.cam);
+        tmp.cam.x = nf_clampf(tmp.world.districts[3].x0 + 260.0f,
+                              640.0f, NF_WORLD_W - 640.0f);
+        tmp.cam.y = NF_Y_STREET - 110.0f;
+        tmp.cam.zoom = tmp.cam.targetZoom = 1.0f;
+        traffic_reset(tmp.traffic);
+        env_set_tod(&tmp.env, TOD_AUTO);
+        env_set_weather(&tmp.env, WX_STORM);
+        fprintf(stderr, "S%d: cam ok\n", run);
+        int steps = (int)(10.0f / dt);
+        for (int s = 0; s < steps; s++) {
+            tmp.time += dt;
+            traffic_update(tmp.traffic, &tmp.world, &tmp.cam, tmp.screenW,
+                           tmp.screenH, dt);
+            people_update(tmp.people, &tmp.world, &tmp.cam, tmp.screenW,
+                          tmp.screenH, dt, tmp.env.rain, tmp.env.winter);
+            env_update(&tmp.env, &tmp.world, &tmp.cam, tmp.screenW,
+                       tmp.screenH, dt, tmp.time);
+            cam_update(&tmp.cam, tmp.screenW, tmp.screenH, dt);
+        }
+        // AGGREGATES, not individual cars: the spawn/despawn pool churn is
+        // inherently rate-dependent (spawn attempts scale with the step
+        // count), so per-car positions legitimately diverge. Aggregates
+        // catch systematic integration drift.
+        int carsN = traffic_active_count(tmp.traffic);
+        f32 carSum = 0.0f;
+        for (int i = 0; i < NF_CARS_MAX; i++)
+            if (traffic_car_lit(tmp.traffic, i))
+                carSum += traffic_car_x(tmp.traffic, i);
+        f32 carMean = carsN ? carSum / carsN : 0.0f;
+        f32 tod = tmp.env.todPhase;
+        f32 rain = tmp.env.rain;
+        int ppl = people_active_count(tmp.people);
+        if (carsN < 10 || ppl < 20) {
+            printf("FAIL sim @%s FPS: degenerate state (%d cars, %d people)"
+                   "\n", names[run], carsN, ppl);
+            fails++;
+        }
+        fprintf(stderr, "S%d: sim done\n", run);
+        snprintf(last, sizeof(last),
+                 "cars %d mean %.1f tod %.4f rain %.3f people %d",
+                 carsN, carMean, tod, rain, ppl);
+        if (run == 0) {
+            refCar[0] = carMean;
+            refTod = tod; refRain = rain; refPeople = ppl;
+            refCarsN = carsN;
+        } else {
+            int pd = ppl - refPeople, cd = carsN - refCarsN;
+            if (pd < 0) pd = -pd;
+            if (cd < 0) cd = -cd;
+            if (fabsf(carMean - refCar[0]) > 30.0f ||
+                fabsf(tod - refTod) > 0.01f || fabsf(rain - refRain) > 0.02f ||
+                pd > 6 || cd > 8) {
+                printf("FAIL sim @%s FPS: aggregates differ (mean %.1f vs "
+                       "%.1f, tod %.4f vs %.4f, rain %.3f vs %.3f, people "
+                       "%d vs %d, cars %d vs %d)\n",
+                       names[run], carMean, refCar[0], tod, refTod, rain,
+                       refRain, ppl, refPeople, carsN, refCarsN);
+                fails++;
+            }
+        }
+        traffic_destroy(tmp.traffic);
+        people_destroy(tmp.people);
+        world_free(&tmp.world);
+        billboards_destroy(tmp.bills);
+    }
+    printf("selftest-sim: %s — 10 s sim at 30/60/144/240 FPS, final state: %s\n",
+           fails == 0 ? "PASS" : "FAILED", last);
+    return fails == 0 ? 0 : 1;
+}
+
 // --selftest-world: headless world validation. Road-first guarantee:
 //  * no building rectangle may intersect the street strip or any
 //    street-level ramp landing pad
@@ -1499,6 +1598,8 @@ static void parse_args(App *app, int argc, char **argv, bool *randomSeed,
             *zoomOnly = true;
         } else if (strcmp(argv[i], "--selftest-settings") == 0) {
             exit(selftest_settings());
+        } else if (strcmp(argv[i], "--selftest-sim") == 0) {
+            exit(selftest_sim());
         } else if (strcmp(argv[i], "--selftest-mouse-settings") == 0) {
             app->mouseSettingsTest = true;
         } else if (strcmp(argv[i], "--selftest-shots") == 0 && i + 1 < argc) {

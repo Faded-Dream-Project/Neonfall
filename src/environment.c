@@ -210,7 +210,9 @@ static void apply_params(Env *e, const EnvBlend *p) {
 }
 
 // ---------------------------------------------------------------------------
-void env_init(Env *e) {
+// v10: the state half of env_init, shared with --selftest-sim (which runs
+// without a GL context and therefore cannot build the CRT shader)
+void env_state_init(Env *e) {
     static bool tablesReady = false;
     if (!tablesReady) { init_tables(); tablesReady = true; }
     memset(e, 0, sizeof(*e));
@@ -225,9 +227,13 @@ void env_init(Env *e) {
     e->crtOn = false;
     for (int i = 0; i < NF_DISTRICT_COUNT; i++) e->districtLight[i] = 1.0f;
     e->nextBolt = 4.0f;
+    e->rtW = e->rtH = 0;
+}
+
+void env_init(Env *e) {
+    env_state_init(e);
     e->crtShader = LoadShaderFromMemory(NULL, CRT_FS);
     e->crtTimeLoc = GetShaderLocation(e->crtShader, "uTime");
-    e->rtW = e->rtH = 0;
 
     EnvBlend tgt;
     compute_target(e, &tgt);

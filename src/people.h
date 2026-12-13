@@ -11,6 +11,7 @@ typedef struct People People;
 
 People *people_create(void);
 void people_destroy(People *p);
+int  people_active_count(const People *p);   // v10: sim gate
 
 // `rain` (0..1) controls umbrellas, `winter` (0..1) breath puffs — both fed
 // from the environment module when it exists.

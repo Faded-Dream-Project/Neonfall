@@ -68,6 +68,7 @@ typedef struct Env {
 } Env;
 
 void env_init(Env *e);
+void env_state_init(Env *e);   // v10: no-GL half of env_init (headless gates)
 void env_shutdown(Env *e);   // unload shader + render texture
 void env_update(Env *e, const World *w, const CameraState *cam, int screenW, int screenH, f32 dt, f32 time);
 void env_cycle_tod(Env *e);            // advance phase by dt (auto cycle)

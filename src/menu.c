@@ -65,19 +65,19 @@ static const char *OPT_RESOLUTIONS[] = { "1280x720", "1600x900", "1920x1080" };
 
 // section item tables (ival/fval point into g_settings) ----------------------
 static Item IT_DISPLAY[] = {
-    { "WINDOW MODE",      W_CYCLE, OPT_WINMODE, 3, &g_settings.windowMode, NULL, 0, 0, 0, 0 },
+    { "WINDOW MODE",      W_CYCLE, OPT_WINMODE, 3, &g_settings.windowMode, NULL, NULL, 0, 0, 0, 0 },
     { "RESOLUTION",       W_CYCLE, OPT_RESOLUTIONS, 3, &g_settings.resolutionIdx, NULL, NULL, 0, 0, 0, 0 },
     { "VSYNC",            W_TOGGLE, OPT_ONOFF, 2, (int *)&g_settings.vsync, NULL, 0, 0, 0, 0 },
-    { "FPS LIMIT",        W_CYCLE, OPT_FPS, 9, &g_settings.fpsLimitIdx, NULL, 0, 0, 0, 0 },
+    { "FPS LIMIT",        W_CYCLE, OPT_FPS, 9, &g_settings.fpsLimitIdx, NULL, NULL, 0, 0, 0, 0 },
 };
 static Item IT_QUALITY[] = {
-    { "PARTICLES",        W_CYCLE, OPT_PARTICLES, 4, &g_settings.particleDensity, NULL, 0, 0, 0, 0 },
+    { "PARTICLES",        W_CYCLE, OPT_PARTICLES, 4, &g_settings.particleDensity, NULL, NULL, 0, 0, 0, 0 },
     { "GLOW",             W_TOGGLE, OPT_ONOFF, 2, (int *)&g_settings.glow, NULL, 0, 0, 0, 0 },
     { "CRT FILTER",       W_TOGGLE, OPT_ONOFF, 2, (int *)&g_settings.crt, NULL, 0, 0, 0, 0 },
-    { "HAZE / FOG QUALITY", W_CYCLE, OPT_HAZE, 3, &g_settings.hazeQuality, NULL, 0, 0, 0, 0 },
+    { "HAZE / FOG QUALITY", W_CYCLE, OPT_HAZE, 3, &g_settings.hazeQuality, NULL, NULL, 0, 0, 0, 0 },
     { "CARS",             W_SLIDE, NULL, 0, NULL, NULL, &g_settings.carDensity, 0, 100, 5, 0 },
     { "PEDESTRIANS",      W_SLIDE, NULL, 0, NULL, NULL, &g_settings.pedDensity, 0, 100, 5, 0 },
-    { "AD DENSITY",       W_CYCLE, OPT_ADDENS, 3, &g_settings.adDensity, NULL, 0, 0, 0, 0 },
+    { "AD DENSITY",       W_CYCLE, OPT_ADDENS, 3, &g_settings.adDensity, NULL, NULL, 0, 0, 0, 0 },
     { "SHADOWS",          W_TOGGLE, OPT_ONOFF, 2, (int *)&g_settings.shadows, NULL, 0, 0, 0, 0 },
     { "PARALLAX STRENGTH", W_SLIDE, NULL, 0, NULL, &g_settings.parallax, NULL, 0.5f, 1.5f, 0.05f, 0 },
 };
@@ -105,10 +105,10 @@ static Item IT_HUD[] = {
     { "TICKER SPEED",     W_SLIDE, NULL, 0, NULL, &g_settings.tickerSpeed, NULL, 0.25f, 4.0f, 0.25f, 0 },
 };
 static Item IT_ATMOS[] = {
-    { "DEFAULT SCENERY",  W_CYCLE, OPT_SCENERY, 6, &g_settings.defaultScenery, NULL, 0, 0, 0, 0 },
+    { "DEFAULT SCENERY",  W_CYCLE, OPT_SCENERY, 6, &g_settings.defaultScenery, NULL, NULL, 0, 0, 0, 0 },
     { "TOD CYCLE SPEED",  W_SLIDE, NULL, 0, NULL, &g_settings.todCycleSpeed, NULL, 0, 8, 0.5f, 0 },
-    { "DEFAULT WEATHER",  W_CYCLE, OPT_WEATHER, 9, &g_settings.defaultWeather, NULL, 0, 0, 0, 0 },
-    { "DEFAULT SEASON",   W_CYCLE, OPT_SEASON, 4, &g_settings.defaultSeason, NULL, 0, 0, 0, 0 },
+    { "DEFAULT WEATHER",  W_CYCLE, OPT_WEATHER, 9, &g_settings.defaultWeather, NULL, NULL, 0, 0, 0, 0 },
+    { "DEFAULT SEASON",   W_CYCLE, OPT_SEASON, 4, &g_settings.defaultSeason, NULL, NULL, 0, 0, 0, 0 },
     { "WEATHER INTENSITY", W_SLIDE, NULL, 0, NULL, &g_settings.weatherIntensity, NULL, 0, 1.5f, 0.1f, 0 },
     { "LIGHTNING",        W_TOGGLE, OPT_ONOFF, 2, (int *)&g_settings.lightning, NULL, 0, 0, 0, 0 },
 };

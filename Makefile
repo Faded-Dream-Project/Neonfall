@@ -95,6 +95,8 @@ endif
 # virtual display:  xvfb-run -a -s "-screen 0 1920x1080x24" make check
 check: $(BIN)
 	@./$(BIN) --selftest-world
+	@./$(BIN) --selftest-settings
+	@./$(BIN) --selftest-sim
 	@if [ -n "$$DISPLAY" ]; then \
 	    ./$(BIN) --selftest-layout && \
 	    rm -rf /tmp/nfcheck && ./$(BIN) --selftest 402 /tmp/nfcheck >/dev/null 2>&1 && \
