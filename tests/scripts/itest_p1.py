@@ -30,9 +30,12 @@ ACT = {
     "TOD_DAWN": 1, "TOD_MIDDAY": 2, "TOD_DUSK": 3, "TOD_NIGHT": 4, "TOD_AUTO": 5,
     "WX_CLEAR": 6, "WX_RAIN": 7, "WX_HEAVYRAIN": 8, "WX_ACID": 9, "WX_FOG": 10,
     "WX_SMOG": 11, "WX_STORM": 12,
-    "SE_SUMMER": 13, "SE_AUTUMN": 14, "SE_WINTER": 15,
-    "GLOW": 16, "CRT": 17, "FPS": 18, "BLACKOUT": 19,
-    "PAUSE_RESUME": 20, "QUIT": 21,
+    # v8: ids realigned to hud.h — the WX_SNOW button (13) was added after
+    # this map was written, shifting every later id by one; and the scenery
+    # buttons (21-25) shifted PAUSE_RESUME/QUIT from 20/21 to 26/27
+    "SE_SUMMER": 14, "SE_AUTUMN": 15, "SE_WINTER": 16,
+    "GLOW": 17, "CRT": 18, "FPS": 19, "BLACKOUT": 20,
+    "PAUSE_RESUME": 26, "QUIT": 27,
 }
 
 fails = []
@@ -99,23 +102,45 @@ def bright_city(img):
     return float(img[int(h * 0.55): int(h * 0.8)].mean())
 
 def crt_pattern(img):
-    """CRT pass darkens the corners (vignette): corner/center brightness
-    ratio drops well below 1 when the filter is on"""
+    """CRT scanline term: the shader multiplies each row by
+    0.87 + 0.13*sin(uv.y*940) — a content-INDEPENDENT high-frequency row
+    alternation. Measure row-to-row brightness energy in a mid region;
+    moving cars/people add far less row noise than the 13% scanline."""
+    # rows 10..120 at x 380..920 = pure sky at 720p (no HUD, no traffic)
     g = img.mean(axis=2).astype(float)
-    h, w = g.shape
-    corner = (g[:70, :70].mean() + g[:70, -70:].mean() +
-              g[-70:, :70].mean() + g[-70:, -70:].mean()) * 0.25
-    center = g[h//2 - 100: h//2 + 100, w//2 - 140: w//2 + 140].mean()
-    return corner / max(center, 1.0)
+    band = g[10:120, 380:920]
+    rows = band.mean(axis=1)
+    alt = np.median(np.abs(np.diff(rows)))   # median: stars are outliers
+    return alt / max(np.median(rows), 1.0)
 
 def fps_text(img):
-    box = img[8:100, img.shape[1] - 240: img.shape[1] - 8]
-    cyan = ((box[:, :, 2] > 150) & (box[:, :, 1] > 120) & (box[:, :, 0] < 120)).sum()
-    return int(cyan)
+    # v8: the FPS readout is drawn INSIDE the top-right stats panel (the old
+    # metric counted the panel's own cyan text, which never disappeared).
+    # Count text ROWS in the panel: the readout adds 2 rows when enabled.
+    box = img[0:170, img.shape[1] - 280: img.shape[1] - 8]
+    cyan = ((box[:, :, 2] > 150) & (box[:, :, 1] > 120) & (box[:, :, 0] < 120))
+    rows = cyan.any(axis=1)
+    n = 0
+    run = 0
+    for r in rows:
+        if r:
+            run += 1
+        else:
+            if run:
+                n += 1
+            run = 0
+    if run:
+        n += 1
+    return n
 
 def pause_open(img):
+    # v8: the pause panel is 560*ui tall, centered; its "PAUSED" title sits
+    # at panel_y + 18*ui (the old band pointed at the pre-v3 menu layout)
     h, w = img.shape[:2]
-    band = img[h // 2 - 100: h // 2 - 78, w // 2 - 140: w // 2 + 180]
+    ui = max(0.75, min(2.0, h / 720.0))
+    py = h / 2.0 - 280.0 * ui
+    y0, y1 = int(py + 12 * ui), int(py + 54 * ui)
+    band = img[y0:y1, w // 2 - 170: w // 2 + 170]
     magenta = ((band[:, :, 0] > 180) & (band[:, :, 1] < 120) & (band[:, :, 2] > 120)).sum()
     dim = img.mean()
     return magenta > 40, dim
@@ -156,6 +181,8 @@ def main():
                 n += 1
             if line.startswith("CLICK "):
                 received.append(int(line.split()[1].split("=")[1]))
+            if line.startswith("BTN ") and int(line.split()[4]) >= 21:
+                print("   [btn]", line.strip(), flush=True)
             if line.startswith("SHOT "):
                 shot_state.append(line)
                 print("   ", line.strip(), flush=True)
@@ -269,22 +296,33 @@ def main():
           f"{haze(img):.3f}")
 
     # --- seasons (night sky: snow reads clean) ------------------------------
-    click("SE_WINTER"); img = step()
+    # v8: poll — the season cross-blend takes a few seconds of app time and
+    # llvmpipe frames are slow; one settled shot was not enough
+    click("SE_WINTER")
+    img = None
+    for _ in range(6):
+        img = step()
+        if snow(img) > 200:
+            break
     check("click WINTER -> snow in the sky", snow(img) > 200, f"{snow(img)} bright px")
-    click("SE_SUMMER"); img = step()
+    click("SE_SUMMER")
+    for _ in range(6):
+        img = step()
+        if snow(img) < 100:
+            break
     check("click SUMMER -> snow stops", snow(img) < 100, f"{snow(img)} bright px")
 
     # --- FX -----------------------------------------------------------------
     fps0 = fps_text(load(latest()))
     click("FPS"); img = step(); fps1 = fps_text(img)
     click("FPS"); img = step(); fps2 = fps_text(img)
-    check("click FPS toggles the readout", abs(fps1 - fps0) > 60 or abs(fps2 - fps1) > 60,
-          f"{fps0} -> {fps1} -> {fps2}")
+    check("click FPS toggles the readout", abs(fps1 - fps0) >= 2 or abs(fps2 - fps1) >= 2,
+          f"{fps0} -> {fps1} -> {fps2} text rows")
 
     click("CRT"); img = step(); crt1 = crt_pattern(img)
     click("CRT"); img = step(); crt2 = crt_pattern(img)
-    check("click CRT toggles the vignette", crt1 < crt2 * 0.90,
-          f"corner/center on {crt1:.3f} off {crt2:.3f}")
+    check("click CRT toggles the vignette", crt1 > crt2 * 2.0 + 0.01,
+          f"scanline energy (median) on {crt1:.4f} off {crt2:.4f}")
 
     click("BLACKOUT"); img = step()
     check("click BLACKOUT -> district dark", bright_city(img) < 48,
@@ -315,6 +353,8 @@ def main():
     check("click DAWN inside pause -> state changes while paused",
           st is not None and st[0] == "DAWN" and st[3] == 1, f"{st}")
 
+    print(f"   [diag] buttons 25/26 at click time: {buttons.get(25)}, "
+          f"{buttons.get(26)}; all acts: {sorted(buttons)}", flush=True)
     click("PAUSE_RESUME"); img = step()
     still, dim2 = pause_open(img)
     st = state_of(latest())
@@ -326,7 +366,7 @@ def main():
     click("QUIT")
     t0 = time.time()
     exited = False
-    while time.time() - t0 < 15:
+    while time.time() - t0 < 30:
         if app.poll() is not None:
             exited = True
             break

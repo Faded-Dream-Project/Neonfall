@@ -70,9 +70,13 @@ void app_switch_scenery(App *app, int idx) {
     billboards_destroy(app->bills);
     app->bills = billboards_create(&app->world, app->seed);
     traffic_reset(app->traffic);
+    // v8: flush — when stdout is a pipe (test rigs) the default is full
+    // buffering and the rig waited minutes for GEN/SHOT lines that were
+    // sitting in the 4 KB buffer
     printf("GEN scenery %d (%s): buildings=%d ads=%d\n",
            idx, scenery_active()->name,
            app->world.buildingCount, app->bills->count);
+    fflush(stdout);
 }
 
 // ---------------------------------------------------------------------------
@@ -1557,6 +1561,7 @@ int main(int argc, char **argv) {
                    nf_stats_get(NF_ST_SIL), nf_stats_get(NF_ST_ADS16),
                    nf_stats_get(NF_ST_DRAWS), nf_stats_get(NF_ST_API),
                    nf_stats_get(NF_ST_PRIMS), nf_stats_get(NF_ST_SKY));
+            fflush(stdout);
         }
     }
 

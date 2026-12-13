@@ -42,10 +42,12 @@ for f in files:
     h, w = a.shape[:2]
     gray = a.mean(axis=2)
 
-    # pause panel title: "NEONFALL // PAUSED VIEW" in HUD magenta (255,60,180)
-    # sits at (w/2-132, h/2-94), ~13px tall
-    tx0, tx1 = w // 2 - 140, w // 2 + 180
-    ty0, ty1 = h // 2 - 100, h // 2 - 78
+    # v8: pause panel is 560*ui tall and centered; the "PAUSED" title sits
+    # at panel_y + 18*ui (the old band pointed at the pre-v3 menu layout)
+    ui = max(0.75, min(2.0, h / 720.0))
+    py = h / 2.0 - 280.0 * ui
+    tx0, tx1 = w // 2 - 170, w // 2 + 170
+    ty0, ty1 = int(py + 12 * ui), int(py + 54 * ui)
     band = a[ty0:ty1, tx0:tx1]
     magenta = ((band[:, :, 0] > 180) & (band[:, :, 1] < 120) & (band[:, :, 2] > 120)).sum()
     if magenta > 40:

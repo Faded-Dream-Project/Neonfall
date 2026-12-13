@@ -9,7 +9,7 @@ struct App;
 
 #include "util.h"
 
-#define NF_HUD_MAX_BUTTONS 32
+#define NF_HUD_MAX_BUTTONS 64
 
 // Rects of the HUD panels that can hide world content. The renderer fades
 // out ads under them and --selftest-layout asserts against them, so this
@@ -39,6 +39,7 @@ typedef struct Hud {
     Rectangle btn[NF_HUD_MAX_BUTTONS];
     int btnAct[NF_HUD_MAX_BUTTONS];
     int btnCount;
+    int overflowWarned;            // v8: warn once when the registry is full
     Rectangle hover;       // currently hovered button (w=0 if none)
 
     Rectangle minimap;     // screen rect of the minimap strip

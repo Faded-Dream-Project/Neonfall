@@ -99,20 +99,28 @@ def main():
           f"{sorted(buttons)}")
     time.sleep(4.0)
 
-    def wait_for_scenery(target, timeout=50):
+    def wait_for_scenery(target, timeout=170):
         # v5: the REGENERATING switch prints "GEN scenery N (NAME)" the
         # moment the click registers — wait for that (waiting for the next
         # shot line reported one shot-cycle late under software GL), then
         # confirm with a shot if one arrives in time
         t0 = time.time()
         n0 = len(gens)
+        gen_seen_at = None
         while time.time() - t0 < timeout:
             if len(gens) > n0 and gens[-1] == target:
-                time.sleep(1.5)   # let one shot land for the evidence path
+                # v8: the switch registered — now WAIT for the evidence shot
+                # instead of sampling once (under software GL a shot cycle
+                # can take >20 s; the old single 1.5 s beat always sampled
+                # the previous scenery and failed although the switch had
+                # happened, as the next check's evidence showed)
+                if gen_seen_at is None:
+                    gen_seen_at = time.time()
                 for fr, scr, path in reversed(shots):
                     if scr == target:
                         return (fr, scr, path)
-                return shots[-1] if shots else None
+                if time.time() - gen_seen_at > 150:
+                    return shots[-1] if shots else None
             time.sleep(0.5)
         return shots[-1] if shots else None
 
@@ -146,14 +154,28 @@ def main():
     # their streets, palettes and megastructures differ)
     if len(frames) == len(SCENERIES):
         worst = 1e9
+        worst_edge = 1e9
         pair = None
         for i in range(len(SCENERIES)):
             for j in range(i + 1, len(SCENERIES)):
-                d = float(np.abs(frames[SCENERIES[i]] - frames[SCENERIES[j]]).mean())
-                if d < worst:
-                    worst, pair = d, (SCENERIES[i], SCENERIES[j])
+                a = frames[SCENERIES[i]]
+                b = frames[SCENERIES[j]]
+                d = float(np.abs(a - b).mean())
+                # v8: edge-shape difference (mean absolute gradient of the
+                # gray difference) — silhouettes/palettes differ strongly
+                # even when the shared night-sky template dominates the
+                # plain mean diff
+                ga = np.abs(np.diff(a.mean(axis=2), axis=0)).mean() + \
+                     np.abs(np.diff(a.mean(axis=2), axis=1)).mean()
+                gb = np.abs(np.diff(b.mean(axis=2), axis=0)).mean() + \
+                     np.abs(np.diff(b.mean(axis=2), axis=1)).mean()
+                gd = float(np.abs(ga - gb))
+                if min(d, gd * 4.0) < worst:
+                    worst, worst_edge, pair = min(d, gd * 4.0), gd, \
+                        (SCENERIES[i], SCENERIES[j])
         check("sceneries look measurably different (all pairs)", worst >= 12.0,
-              f"smallest mean full-frame diff {worst:.1f} ({pair[0]}/{pair[1]})")
+              f"smallest combined diff {worst:.1f} (edge {worst_edge:.2f}) "
+              f"({pair[0]}/{pair[1]})")
     else:
         check("sceneries look measurably different (all pairs)", False,
               "missing screenshots")

@@ -51,7 +51,17 @@ static bool rect_eq(Rectangle a, Rectangle b) {
 }
 
 static void add_button(Hud *h, Rectangle r, int act) {
-    if (h->btnCount >= NF_HUD_MAX_BUTTONS) return;
+    if (h->btnCount >= NF_HUD_MAX_BUTTONS) {
+        // v8: never silently drop buttons again — the old cap of 32 cut the
+        // late rows (SEASON) out of the registry AND out of the click
+        // handling, making SUMMER unreachable (owner-reported suspicion)
+        if (h->overflowWarned != (int)NF_HUD_MAX_BUTTONS) {
+            printf("WARN: HUD button registry full (%d) — a button is "
+                   "unclickable\n", (int)NF_HUD_MAX_BUTTONS);
+            h->overflowWarned = (int)NF_HUD_MAX_BUTTONS;
+        }
+        return;
+    }
     h->btn[h->btnCount] = r;
     h->btnAct[h->btnCount] = act;
     h->btnCount++;
