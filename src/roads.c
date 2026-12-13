@@ -39,9 +39,14 @@ void roads_pillar_geom(i32 idx, f32 deckY, f32 deckThick, PillarGeom *out) {
 // area reads as a dark column crossing the whole frame for no reason —
 // it fades out. Shared by the draw path and --selftest-layout.
 f32 roads_pillar_deck_alpha(f32 deckY, f32 visTop) {
+    // v8: the deck's underside edge sits ~46 world px below its surface —
+    // once that edge is fully above the viewport, the pillar supports
+    // nothing the viewer can see: hide it completely. The old 260 px
+    // margin kept a 32%-alpha cage of full-height lines at the overview
+    // framing (deck at screen y -150 = not visible, pillars still drawn).
     if (deckY > visTop + 80.0f) return 1.0f;    // deck on screen
-    if (deckY < visTop - 260.0f) return 0.0f;   // deck way above: no pillar
-    return nf_clampf((deckY - (visTop - 260.0f)) / 340.0f, 0.0f, 1.0f);
+    if (deckY < visTop - 46.0f) return 0.0f;    // deck fully off-screen: no pillar
+    return nf_clampf((deckY - (visTop - 46.0f)) / 126.0f, 0.0f, 1.0f);
 }
 
 i32 roads_pillar_first(f32 x0) {
