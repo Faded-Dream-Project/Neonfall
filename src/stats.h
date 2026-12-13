@@ -9,6 +9,8 @@
 #ifndef NF_STATS_H
 #define NF_STATS_H
 
+#include <stdint.h>
+
 typedef enum {
     NF_ST_BUILDINGS = 0,
     NF_ST_BILLBOARDS,
@@ -29,5 +31,21 @@ typedef enum {
 void nf_stats_reset(void);
 void nf_stats_add(int slot, int n);
 int  nf_stats_get(int slot);
+
+// --------------------------------- v9 DRAW-LEVEL zoom capture (glcount.c)
+// While a debug "current object id" is set, every wrapped primitive merges
+// its REAL screen-space bbox into that object's record. --selftest-zoom
+// uses this to assert what was ACTUALLY DRAWN (the old registry recorded
+// the intended anchor and missed the double-zoom bug).
+typedef struct GlObjRec {
+    uint32_t id;
+    float x0, y0, x1, y1;   // union bbox of all primitives, screen px
+} GlObjRec;
+
+void           nf_globj_begin(void);        // clear + activate capture
+void           nf_globj_end(void);
+void           nf_globj_object(uint32_t id);     // set current object (0 = none)
+int            nf_globj_count(void);
+const GlObjRec *nf_globj_at(int i);
 
 #endif // NF_STATS_H

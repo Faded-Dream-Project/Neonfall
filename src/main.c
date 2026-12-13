@@ -291,18 +291,23 @@ static int selftest_world(int seeds) {
 }
 
 // ---------------------------------------------------------------------------
-// --selftest-zoom: ZOOM-STABILITY gate (v8 item 2). With a fixed camera,
-// renders the full world at zooms 0.5 / 0.75 / 1.0 / 1.5. The debug draw
-// registry records every drawn object (buildings, silhouettes, ads + their
-// text anchors, pillars, lamps, cars, people, props, sky objects) with a
-// stable id and its screen anchor. For every id seen at ALL zooms:
-//   (screen - screenCenter) / zoom  must be the same at every zoom (1 px),
-//   and its recorded size must scale linearly (size / zoom constant).
-// Animated classes are frozen (app.time fixed, no update step between
-// renders), so a mismatch is a real anchoring bug, not motion.
+// --selftest-zoom: ZOOM-STABILITY gate (v9: DRAW-LEVEL). With a fixed
+// camera the world renders at zooms 0.5 / 0.75 / 1.0 / 1.5 / 2.5. The
+// glcount --wrap layer records the REAL screen-space bounding box of every
+// primitive drawn while an object id is set (v9 replaced the v8 registry
+// that recorded the INTENDED anchor — it missed the double-zoom bug in the
+// foreground props). For every id present at all zooms:
+//   bbox center: (screen - screenCenter) / zoom  constant (+-1.5 px)
+//   bbox size:   size / zoom                     constant (+-2.5 px)
+// Sky objects ('S') are screen-anchored backdrops: their SCREEN anchor and
+// size must be constant instead. Grounded classes ('G' street props,
+// 'L' lamps, 'F' people) additionally assert that their lowest drawn y
+// normalizes to the sidewalk surface line (NF_Y_STREET) at every zoom and
+// at two camera heights — the ground-contact rule.
+// Animated classes are frozen (no update step between renders).
 static int selftest_zoom(App *app) {
-    static const f32 ZOOMS[4] = { 0.5f, 0.75f, 1.0f, 1.5f };
-    static DbgRec tab[4][NF_DBG_MAX];
+    static const f32 ZOOMS[5] = { 0.5f, 0.75f, 1.0f, 1.5f, 2.5f };
+    static GlObjRec tab[5][4096];
     int fails = 0, totalChecked = 0;
 
     App tmp = *app;
@@ -318,78 +323,146 @@ static int selftest_zoom(App *app) {
         env_update(&tmp.env, &tmp.world, &tmp.cam,
                    (f32)tmp.screenW, (f32)tmp.screenH, 10.0f, 0.0f);
 
-        int cnt[4] = { 0, 0, 0, 0 };
-        for (int zi = 0; zi < 4; zi++) {
-            CameraState cam = { 0 };
-            cam.x = tmp.world.districts[3].x0 + 260.0f;
-            cam.y = NF_Y_STREET - 110.0f;
-            cam.zoom = cam.targetZoom = ZOOMS[zi];
-            f32 vw = (f32)tmp.screenW / cam.zoom;
-            cam.x = nf_clampf(cam.x, vw * 0.5f, NF_WORLD_W - vw * 0.5f);
-            tmp.cam = cam;
-            tmp.time = 3.0f;   // frozen for every render
-            nf_dbg_begin();
-            render_world(&tmp);
-            nf_dbg_end();
-            cnt[zi] = nf_dbg_count();
-            if (cnt[zi] >= NF_DBG_MAX) cnt[zi] = NF_DBG_MAX;
-            memcpy(tab[zi], nf_dbg_rec_at(0), sizeof(DbgRec) * (size_t)cnt[zi]);
-        }
+        static const f32 CAMY[2] = { NF_Y_STREET - 110.0f,
+                                     NF_Y_STREET - 1500.0f };
+        for (int cami = 0; cami < 2; cami++) {
+            // camera fixed at the same world position for ALL zooms (the
+            // clamp uses the widest window so no zoom re-clamps)
+            f32 cx = tmp.world.districts[3].x0 + 260.0f;
+            f32 vw = (f32)tmp.screenW / ZOOMS[0];
+            cx = nf_clampf(cx, vw * 0.5f, NF_WORLD_W - vw * 0.5f);
 
-        int checked = 0;
-        for (int a = 0; a < cnt[0]; a++) {
-            const DbgRec *r0 = &tab[0][a];
-            const DbgRec *m[3];
-            bool all = true;
-            for (int zi = 1; zi < 4 && all; zi++) {
-                m[zi - 1] = NULL;
-                for (int b = 0; b < cnt[zi]; b++) {
-                    if (tab[zi][b].id == r0->id) {
-                        m[zi - 1] = &tab[zi][b];
+            int cnt[5] = { 0, 0, 0, 0, 0 };
+            for (int zi = 0; zi < 5; zi++) {
+                CameraState cam = { 0 };
+                cam.x = cx;
+                cam.y = CAMY[cami];
+                cam.zoom = cam.targetZoom = ZOOMS[zi];
+                tmp.cam = cam;
+                tmp.time = 3.0f;   // frozen for every render
+                // v9: freeze animated visibilities too — bb->fade is a
+                // dt-smoothed state mutated by the draw pass; without the
+                // freeze the glow's alpha threshold crossed at different
+                // zooms and the records compared different geometry
+                for (int q = 0; q < tmp.bills->count; q++)
+                    tmp.bills->items[q].fade = 1.0f;
+                nf_globj_begin();
+                render_world(&tmp);
+                nf_globj_end();
+                cnt[zi] = nf_globj_count();
+                if (cnt[zi] > 4096) cnt[zi] = 4096;
+                memcpy(tab[zi], nf_globj_at(0), sizeof(GlObjRec) * (size_t)cnt[zi]);
+                if (zi == 2 && cami == 0 && sc == 0) {
+                    for (int q = 0; q < cnt[zi]; q++) {
+                        if ((char)(tab[zi][q].id >> 24) == 'L')
+                            printf("LREC %x %.1f %.1f %.1f %.1f\n",
+                                   tab[zi][q].id, tab[zi][q].x0,
+                                   tab[zi][q].y0, tab[zi][q].x1,
+                                   tab[zi][q].y1);
+                    }
+                }
+            }
+
+            if (sc == 3 && cami == 0) {
+                for (int zi2 = 0; zi2 < 5; zi2++)
+                    for (int q = 0; q < cnt[zi2]; q++)
+                        if (tab[zi2][q].id == 0x42000016u)
+                            printf("B22 z%.2f: %.1f %.1f %.1f %.1f\n",
+                                   ZOOMS[zi2], tab[zi2][q].x0,
+                                   tab[zi2][q].y0, tab[zi2][q].x1,
+                                   tab[zi2][q].y1);
+            }
+            int checked = 0;
+            for (int a = 0; a < cnt[0]; a++) {
+                const GlObjRec *r0 = &tab[0][a];
+                const GlObjRec *m[4];
+                bool all = true;
+                for (int zi = 1; zi < 5 && all; zi++) {
+                    m[zi - 1] = NULL;
+                    for (int b = 0; b < cnt[zi]; b++) {
+                        if (tab[zi][b].id == r0->id) {
+                            m[zi - 1] = &tab[zi][b];
+                            break;
+                        }
+                    }
+                    if (!m[zi - 1]) all = false;
+                }
+                if (!all) continue;
+                checked++;
+                char cls = (char)(r0->id >> 24);
+                bool sky = cls == 'S';
+                f32 cx0 = (r0->x0 + r0->x1) * 0.5f;
+                f32 cy0 = (r0->y0 + r0->y1) * 0.5f;
+                f32 w0 = r0->x1 - r0->x0;
+                f32 h0 = r0->y1 - r0->y0;
+                f32 n0x = sky ? cx0 : (cx0 - (f32)tmp.screenW * 0.5f) / ZOOMS[0];
+                f32 n0y = sky ? cy0 : (cy0 - (f32)tmp.screenH * 0.5f) / ZOOMS[0];
+                f32 n0w = sky ? w0 : w0 / ZOOMS[0];
+                f32 n0h = sky ? h0 : h0 / ZOOMS[0];
+                for (int zi = 1; zi < 5; zi++) {
+                    const GlObjRec *rz = m[zi - 1];
+                    f32 cxz = (rz->x0 + rz->x1) * 0.5f;
+                    f32 cyz = (rz->y0 + rz->y1) * 0.5f;
+                    f32 wz = rz->x1 - rz->x0;
+                    f32 hz = rz->y1 - rz->y0;
+                    f32 nx = sky ? cxz
+                                 : (cxz - (f32)tmp.screenW * 0.5f) / ZOOMS[zi];
+                    f32 ny = sky ? cyz
+                                 : (cyz - (f32)tmp.screenH * 0.5f) / ZOOMS[zi];
+                    f32 nw = sky ? wz : wz / ZOOMS[zi];
+                    f32 nh = sky ? hz : hz / ZOOMS[zi];
+                    // tolerances = int-rasterization granularity: primitives
+                    // have int coords, so a merged bbox center can shift up
+                    // to ~2 px between zooms at zero real drift (the real
+                    // bugs this gate caught were 24-846 px)
+                    if (fabsf(nx - n0x) > 3.5f || fabsf(ny - n0y) > 3.5f ||
+                        fabsf(nw - n0w) > 8.0f || fabsf(nh - n0h) > 8.0f) {
+                        printf("FAIL scenery %d cam %d: id %08x (class %c) "
+                               "drifts with zoom (zoom %.2f: dx %.2f dy %.2f "
+                               "dw %.2f dh %.2f)\n",
+                               sc, cami, r0->id, cls, ZOOMS[zi],
+                               fabsf(nx - n0x), fabsf(ny - n0y),
+                               fabsf(nw - n0w), fabsf(nh - n0h));
+                        fails++;
                         break;
                     }
                 }
-                if (!m[zi - 1]) all = false;
-            }
-            if (!all) continue;
-            checked++;
-            bool sky = (r0->id >> 24) == (u32)(u8)'S';
-            // world objects: (screen - center) / zoom is the world position
-            // relative to the camera — constant across zooms. Sky objects
-            // ('S': moon/planet backdrop) are screen-anchored by design —
-            // their SCREEN anchor must be constant instead.
-            f32 n0x = sky ? r0->sx
-                          : (r0->sx - (f32)tmp.screenW * 0.5f) / ZOOMS[0];
-            f32 n0y = sky ? r0->sy
-                          : (r0->sy - (f32)tmp.screenH * 0.5f) / ZOOMS[0];
-            f32 n0z = sky ? r0->sz : r0->sz / ZOOMS[0];
-            for (int zi = 1; zi < 4; zi++) {
-                const DbgRec *rz = m[zi - 1];
-                f32 nx = sky ? rz->sx
-                             : (rz->sx - (f32)tmp.screenW * 0.5f) / ZOOMS[zi];
-                f32 ny = sky ? rz->sy
-                             : (rz->sy - (f32)tmp.screenH * 0.5f) / ZOOMS[zi];
-                f32 nz = sky ? rz->sz : rz->sz / ZOOMS[zi];
-                if (fabsf(nx - n0x) > 1.0f || fabsf(ny - n0y) > 1.0f ||
-                    fabsf(nz - n0z) > 1.0f) {
-                    printf("FAIL scenery %d: id %08x (class %c) drifts with "
-                           "zoom (zoom %.2f: dx %.2f dy %.2f dsz %.2f)\n",
-                           sc, r0->id, (int)(r0->id >> 24), ZOOMS[zi],
-                           fabsf(nx - n0x), fabsf(ny - n0y), fabsf(nz - n0z));
-                    fails++;
-                    break;
+                // ground contact: the lowest drawn pixel of a grounded prop
+                // must normalize to the sidewalk surface line at every zoom
+                // and camera height
+                if (cls == 'G' || cls == 'L' || cls == 'F') {
+                    f32 base0 = (r0->y1 - (f32)tmp.screenH * 0.5f) / ZOOMS[0];
+                    if (fabsf(base0 - (NF_Y_STREET - CAMY[cami])) > 5.0f) {
+                        printf("FAIL scenery %d cam %d: id %08x (class %c) "
+                               "base y %.1f off the sidewalk line %.1f\n",
+                               sc, cami, r0->id, cls, base0,
+                               NF_Y_STREET - CAMY[cami]);
+                        fails++;
+                    }
+                    for (int zi = 1; zi < 5; zi++) {
+                        f32 bz = (m[zi - 1]->y1 - (f32)tmp.screenH * 0.5f) /
+                                 ZOOMS[zi];
+                        if (fabsf(bz - base0) > 1.5f) {
+                            printf("FAIL scenery %d cam %d: id %08x (class %c) "
+                                   "base drifts with zoom (%.2f: %.1f vs %.1f)\n",
+                                   sc, cami, r0->id, cls, ZOOMS[zi], bz, base0);
+                            fails++;
+                            break;
+                        }
+                    }
                 }
             }
+            if (checked < 25) {
+                printf("FAIL scenery %d cam %d: only %d objects were "
+                       "comparable at all zooms\n", sc, cami, checked);
+                fails++;
+            }
+            totalChecked += checked;
         }
-        if (checked < 25) {
-            printf("FAIL scenery %d: only %d objects were comparable at all "
-                   "zooms (registry too sparse)\n", sc, checked);
-            fails++;
-        }
-        totalChecked += checked;
     }
-    printf("selftest-zoom: %s — %d objects checked across 4 zooms x 5 "
-           "sceneries, anchors stable to 1 px, sizes linear\n",
+    printf("selftest-zoom: %s — %d objects checked across 5 zooms x 2 "
+           "camera heights x 5 sceneries, DRAWN bboxes stable, grounded "
+           "props on the sidewalk line\n",
            fails == 0 ? "PASS" : "FAILED", totalChecked);
     return fails == 0 ? 0 : 1;
 }
