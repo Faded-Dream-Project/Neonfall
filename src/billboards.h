@@ -38,6 +38,16 @@ typedef enum {
     BB_KIND_COUNT,
 } BillboardKind;
 
+typedef struct BbTextLayout {
+    f32 fs;                          // effective font size (after shrink)
+    f32 brandFs;                     // brand row/strip size (0 = no brand row);
+                                     // --selftest-layout asserts >= 12 @ zoom 1
+    bool fits;                       // text fit at the NATURAL size
+    char l1[NF_STRING_MAX], l2[NF_STRING_MAX];  // rows (l2 empty = 1 row)
+    bool twoLines;
+    bool stacked;                    // one WORD per row (BB_BANNER)
+} BbTextLayout;
+
 typedef struct Billboard {
     i16 buildingIdx;
     f32 x, y, w, h;                // world rect on the facade / above roof
@@ -46,6 +56,12 @@ typedef struct Billboard {
     u32 seed;
     f32 fade;                      // draw-time visibility (HUD/edge fade-out)
     char text[NF_STRING_MAX];      // ad line (empty for logo kinds)
+    // v8: text layout computed ONCE in WORLD units at generation time
+    // (font size, line split, shrink-to-fit). The draw path scales it by
+    // cam->zoom, so line breaks and relative sizes never change with zoom
+    // (the old code re-picked the font size from the panel's SCREEN size
+    // every frame: text re-wrapped and jumped while zooming).
+    BbTextLayout lay;
 } Billboard;
 
 // one ad blimp drifting through the sky (updated each frame, wraps)
@@ -85,16 +101,8 @@ typedef struct BbAdInfo {
 
 // Wrapped / stacked / shrunk text layout for one ad (screen px). Shared by
 // the draw path and --selftest-layout.
-typedef struct BbTextLayout {
-    f32 fs;                          // effective font size (after shrink)
-    f32 brandFs;                     // brand row/strip size (0 = no brand row);
-                                     // --selftest-layout asserts >= 12 @ zoom 1
-    bool fits;                       // text fit at the NATURAL size
-    char l1[NF_STRING_MAX], l2[NF_STRING_MAX];  // rows (l2 empty = 1 row)
-    bool twoLines;
-    bool stacked;                    // one WORD per row (BB_BANNER)
-} BbTextLayout;
-
+// v8: WORLD-unit layout — sw/sh are the panel's WORLD size. The result is
+// cached in Billboard.lay at gen time; billboards_draw scales it by zoom.
 void bb_text_layout(const Billboard *bb, f32 sw, f32 sh, BbTextLayout *t);
 
 // Split a composed message "BRAND // TAGLINE": the brand is copied into

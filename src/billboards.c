@@ -65,7 +65,11 @@ f32 bb_planet_occluded_fraction(Rectangle ad, Rectangle planet) {
 
 // ---------------------------------------------------------------------------
 // Per-kind font sizing (screen px). Single source of truth: bb_ad_info,
-// billboards_draw and the layout selftest all go through bb_kind_fs.
+// Natural font size per kind, in WORLD units (v8: the old version took the
+// panel's SCREEN size, so the clamps re-triggered at every zoom level and
+// the text re-laid-out while zooming — jumps and re-wraps. World-unit
+// numbers equal the old screen numbers at zoom 1, so the zoom-1 look is
+// unchanged). billboards_draw and the layout selftest all go through it.
 static f32 bb_kind_fs(u8 kind, f32 sw, f32 sh) {
     switch (kind) {
     case BB_LED:     return nf_clampf(sh * 0.42f, 19.0f, 52.0f);
@@ -85,7 +89,7 @@ static f32 bb_kind_fs(u8 kind, f32 sw, f32 sh) {
     }
 }
 
-// text padding inside the panel (screen px), per kind
+// text padding inside the panel (world px), per kind
 static f32 bb_kind_pad(u8 kind) {
     switch (kind) {
     case BB_LED: case BB_NEWS: return 4.0f;
@@ -112,6 +116,9 @@ static int word_count(const char *s) {
 // Rooftop/street signs show BRAND (row 1) + TAGLINE (row 2); banners stack
 // the slogan's WORDS one per row; everything else is one line. All layouts
 // shrink-to-fit as the final net, so text is never cut off.
+// v8: sw/sh are the panel's WORLD size; the result is cached per billboard
+// at gen time (Billboard.lay) and scaled by cam->zoom when drawn — same
+// line breaks and relative sizes at every zoom.
 void bb_text_layout(const Billboard *bb, f32 sw, f32 sh, BbTextLayout *t) {
     memset(t, 0, sizeof(*t));
     t->fits = true;
@@ -236,17 +243,19 @@ bool bb_ad_info(const Billboard *bb, const CameraState *cam,
     out->screen = (Rectangle){ sx, sy, sw, sh };
     out->hasPanel = true;                      // every kind draws a panel
     out->scrolls = (bb->kind == BB_LED || bb->kind == BB_NEWS);
-    BbTextLayout t;
-    bb_text_layout(bb, sw, sh, &t);
-    out->fsNatural = bb_kind_fs(bb->kind, sw, sh);
-    out->fs = t.fs;
-    out->textFits = t.fits;
-    // hard guarantee: the text as actually drawn fits the panel
+    // v8: the layout is cached in WORLD units — audit it in world units and
+    // report SCREEN font sizes (fs * zoom) as before
+    const BbTextLayout *t = &bb->lay;
+    f32 ww = bb->w, wh = bb->h;
+    out->fsNatural = bb_kind_fs(bb->kind, ww, wh) * z;
+    out->fs = t->fs * z;
+    out->textFits = t->fits;
+    // hard guarantee: the text as actually drawn fits the panel (world px)
     if (bb->text[0] == '\0') {
         out->fitsEffective = true;              // logo tiles: no text
     } else if (out->scrolls) {
-        out->fitsEffective = t.fs <= sh - 6.0f;
-    } else if (t.stacked) {
+        out->fitsEffective = t->fs <= wh - 6.0f;
+    } else if (t->stacked) {
         // word rows: the stack fits the height and every word fits the width
         out->fitsEffective = true;
         char brand[48];
@@ -264,21 +273,21 @@ bool bb_ad_info(const Billboard *bb, const CameraState *cam,
                 int n = (int)(p - start);
                 if (n > 23) n = 23;
                 snprintf(word, sizeof(word), "%.*s", n, start);
-                if (nf_text_size(word, t.fs).x > sw - 6.0f)
+                if (nf_text_size(word, t->fs).x > ww - 6.0f)
                     out->fitsEffective = false;
             }
         }
-        if (t.fs * 1.18f * words > sh - 20.0f + 1.0f) out->fitsEffective = false;
-    } else if (t.twoLines) {
-        f32 w1 = nf_text_size(t.l1, t.fs).x, w2 = nf_text_size(t.l2, t.fs).x;
-        out->fitsEffective = nf_maxf(w1, w2) <= sw - 4.0f;
+        if (t->fs * 1.18f * words > wh - 20.0f + 1.0f) out->fitsEffective = false;
+    } else if (t->twoLines) {
+        f32 w1 = nf_text_size(t->l1, t->fs).x, w2 = nf_text_size(t->l2, t->fs).x;
+        out->fitsEffective = nf_maxf(w1, w2) <= ww - 4.0f;
     } else if (bb->kind == BB_PRICE || bb->kind == BB_STARS ||
                bb->kind == BB_MORPH || bb->kind == BB_HOLO) {
         // these draw the tagline only — t.l1 holds it
-        out->fitsEffective = t.l1[0] == '\0' ||
-                             nf_text_size(t.l1, t.fs).x <= sw - 4.0f;
+        out->fitsEffective = t->l1[0] == '\0' ||
+                             nf_text_size(t->l1, t->fs).x <= ww - 4.0f;
     } else {
-        out->fitsEffective = nf_text_size(bb->text, t.fs).x <= sw - 4.0f;
+        out->fitsEffective = nf_text_size(bb->text, t->fs).x <= ww - 4.0f;
     }
     return true;
 }
@@ -322,6 +331,9 @@ static void add_bb(Billboards *b, i16 bi, f32 x, f32 y, f32 w, f32 h,
     bb->seed = seed;
     bb->fade = 1.0f;
     if (text) snprintf(bb->text, sizeof(bb->text), "%s", text);
+    // v8: layout ONCE in world units (font size + line split + shrink);
+    // the draw path just scales it by zoom
+    bb_text_layout(bb, bb->w, bb->h, &bb->lay);
 }
 
 // Pick a full message for a panel; returns false (and places nothing) when
@@ -914,10 +926,19 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
         bb->fade += (target - bb->fade) * nf_minf(1.0f, dt * 9.0f);
         if (bb->fade < 0.04f) continue;
 
-        f32 sx = info.screen.x, sy = info.screen.y;
-        f32 sw = info.screen.width, sh = info.screen.height;
         f32 fade = bb->fade;
         f32 z = cam->zoom;
+        // v8: snap the panel to the pixel grid BEFORE anything is derived
+        // from it — the panel rect, the text anchors and the scissor all
+        // share one integer grid and can no longer shimmer against each
+        // other (the old code truncated the rect to ints but kept float
+        // text positions).
+        int ix = (int)floorf(info.screen.x + 0.5f);
+        int iy = (int)floorf(info.screen.y + 0.5f);
+        int iw = (int)floorf(info.screen.x + info.screen.width + 0.5f) - ix;
+        int ih = (int)floorf(info.screen.y + info.screen.height + 0.5f) - iy;
+        f32 sx = (f32)ix, sy = (f32)iy;
+        f32 sw = (f32)iw, sh = (f32)ih;
 
         nf_stats_add(NF_ST_BILLBOARDS, 1);
         const Corp *corp = corps_get(bb->corp);
@@ -929,8 +950,11 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
         Color panel = nf_fade(scenery_remap_ad((Color){ 8, 9, 16, 255 }),
                               (u8)(245 * fade));
         Color txt = nf_fade(corp->logo, (u8)(235 * light));
-        BbTextLayout t;
-        bb_text_layout(bb, sw, sh, &t);
+        // v8: cached world-unit layout, scaled to screen ONCE here — every
+        // case below keeps its screen-px code unchanged
+        BbTextLayout t = bb->lay;
+        t.fs *= z;
+        t.brandFs *= z;
         if (bb->text[0] != '\0' && t.fs >= 16.0f) nf_stats_add(NF_ST_ADS16, 1);
         // v5 audit: every text of this ad must fit the panel (scrolling
         // kinds are width-exempt — their window is scissored by design)
@@ -965,14 +989,17 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
                 bb_glow(sx, sy, sw, sh, corp->primary, 0.10f * light);
             const char *text = (bb->kind == BB_NEWS) ? b->headline : bb->text;
             f32 fs = t.fs;
-            f32 tw = nf_text_size(text, fs).x;
+            // v8: scroll in WORLD units at a constant world-px/s speed —
+            // at zoom 0.5 the crawl is half as fast on screen, not smeared
+            f32 fsW = bb->lay.fs;
+            f32 twW = nf_text_size(text, fsW).x;
             f32 speed = (bb->kind == BB_NEWS) ? 64.0f : 42.0f;
-            f32 off = fmodf(time * speed, tw + sw * 1.25f);
+            f32 off = fmodf(time * speed, twW + bb->w * 1.25f);
             int cx = (int)sx + 1, cy = (int)sy + 1;
             int cw = (int)sw - 1, ch = (int)sh - 1;
             if (cw > 2 && ch > 2) {
                 BeginScissorMode(cx, cy, cw, ch);
-                f32 startX = sx + sw - off;
+                f32 startX = sx + sw - off * z;
                 nf_text_ex(text, (Vector2){ startX, sy + (sh - fs) * 0.5f },
                            fs, txt, fs * 0.06f);
                 EndScissorMode();
