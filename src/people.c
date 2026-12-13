@@ -173,6 +173,8 @@ void people_draw(const People *p, const World *w, const CameraState *cam,
         f32 sx = v.origin.x + q->x * z;
         f32 sy = v.origin.y + q->y * z;             // ground line
         f32 h = q->h * z;
+        if (nf_dbg_active())
+            nf_dbg_rec(nf_dbg_id('F', (u32)i), sx, sy, h);
         if (sx < -20.0f || sx > screenW + 20.0f || sy < -20.0f || sy > screenH + 20.0f) continue;
 
         // idle people sway slightly; walkers alternate legs (2-frame cycle)

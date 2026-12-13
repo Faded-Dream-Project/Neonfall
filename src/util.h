@@ -21,6 +21,29 @@ typedef int64_t  i64;
 typedef float    f32;
 typedef double   f64;
 
+// ----------------------------------------------- v8 zoom-stability registry
+// A debug facility used by --selftest-zoom: while active, every drawn
+// object records a stable id and its screen anchor. The test renders the
+// same fixed camera at zooms 0.5/0.75/1.0/1.5 and asserts that
+// (screen - screenCenter) / zoom is identical for every id at every zoom
+// (and that text size scales linearly with the panel). Zero cost when
+// inactive (one flag check per draw call).
+typedef struct DbgRec {
+    u32 id;      // stable per object: hash(class letter, index)
+    f32 sx, sy;  // screen anchor
+    f32 sz;      // class-dependent size (e.g. ad font size, panel width)
+} DbgRec;
+
+#define NF_DBG_MAX 4096
+
+void   nf_dbg_begin(void);              // clear + activate
+void   nf_dbg_end(void);
+bool   nf_dbg_active(void);
+void   nf_dbg_rec(u32 id, f32 sx, f32 sy, f32 sz);
+int    nf_dbg_count(void);
+const DbgRec *nf_dbg_rec_at(int i);
+u32    nf_dbg_id(char cls, u32 idx);    // stable id from class + index
+
 // ------------------------------------------------------------------ RNG
 // xorshift64* — fast, fully deterministic, no global state anywhere.
 typedef struct Rng { u64 s; } Rng;

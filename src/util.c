@@ -80,3 +80,38 @@ Color nf_hsl(f32 h, f32 s, f32 l, u8 a) {
         a,
     };
 }
+
+
+// ---------------------------------------------- v8 zoom-stability registry
+static struct {
+    bool active;
+    int count;
+    DbgRec rec[NF_DBG_MAX];
+} DBG;
+
+void nf_dbg_begin(void) {
+    DBG.active = true;
+    DBG.count = 0;
+}
+
+void nf_dbg_end(void) { DBG.active = false; }
+
+bool nf_dbg_active(void) { return DBG.active; }
+
+void nf_dbg_rec(u32 id, f32 sx, f32 sy, f32 sz) {
+    if (!DBG.active || DBG.count >= NF_DBG_MAX) return;
+    DBG.rec[DBG.count++] = (DbgRec){ id, sx, sy, sz };
+}
+
+int nf_dbg_count(void) { return DBG.count; }
+
+const DbgRec *nf_dbg_rec_at(int i) {
+    return (i >= 0 && i < DBG.count) ? &DBG.rec[i] : (const DbgRec *)0;
+}
+
+u32 nf_dbg_id(char cls, u32 idx) {
+    // class in the top byte (the zoom test treats sky objects — 'S', which
+    // are screen-anchored backdrop elements — differently from world
+    // objects), index in the low 24 bits
+    return ((u32)(u8)cls << 24) | (idx & 0xFFFFFFu);
+}

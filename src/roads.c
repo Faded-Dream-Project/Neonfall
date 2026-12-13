@@ -91,6 +91,9 @@ static void draw_highway(const View *v, WorldRect vis, f32 y, f32 thick,
         f32 pa = roads_pillar_deck_alpha(y, vis.y) * (1.0f - 0.55f * decimK);
         if (pa < 0.03f) continue;
         u8 A = (u8)(255.0f * pa);
+        if (nf_dbg_active())
+            nf_dbg_rec(nf_dbg_id('P', (u32)p * 2u + (u32)(y > 4000.0f)),
+                       vx(v, pg.x), vy(v, pg.y), pg.w * fat);
         // column (thicker at overview: fewer, heavier bents)
         DrawRectangle((int)vx(v, pg.x - pg.w * (fat - 1.0f) * 0.5f),
                       (int)vy(v, pg.y),
@@ -350,6 +353,9 @@ void roads_draw(const World *w, const CameraState *cam, int screenW, int screenH
     for (i32 l = l0; l <= l1; l++) {
         f32 lx = l * 300.0f + 90.0f;
         f32 dl = env->districtLight[world_district_at(w, lx)];
+        if (nf_dbg_active())
+            nf_dbg_rec(nf_dbg_id('L', (u32)l), vx(v, lx),
+                       vy(v, NF_Y_STREET - 4.0f), 54.0f * v->zoom);
         DrawLine((int)vx(v, lx), (int)vy(v, NF_Y_STREET - 4.0f),
                  (int)vx(v, lx), (int)vy(v, NF_Y_STREET - 58.0f), (Color){ 55, 60, 78, 255 });
         DrawCircle((int)vx(v, lx), (int)vy(v, NF_Y_STREET - 60.0f), 2.6f * z,

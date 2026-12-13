@@ -178,9 +178,11 @@ void sky_shutdown(void) {
 bool sky_celestial_rect(const CameraState *cam, int screenW, int screenH,
                         Rectangle *out) {
     if (!s_ready) return false;
-    f32 z = cam->zoom;
     f32 span = (f32)screenW * 1.6f;
-    f32 sx = (f32)screenW * s_params.planetU - fmodf(cam->x * 0.004f * z, span);
+    // v8: same world-anchored drift rate as draw_celestial (the zoom-scaled
+    // rate made the body's position depend on zoom — caught by
+    // --selftest-zoom)
+    f32 sx = (f32)screenW * s_params.planetU - fmodf(cam->x * 0.004f, span);
     if (sx < -200.0f) sx += span;
     if (sx > (f32)screenW + 200.0f) sx -= span;
     f32 sy = (f32)screenH * s_params.planetV;
@@ -195,11 +197,18 @@ bool sky_celestial_rect(const CameraState *cam, int screenW, int screenH,
 static void draw_celestial(const SkyParams *p, const CameraState *cam,
                            int screenW, int screenH, f32 night, f32 time,
                            const struct Env *env) {
-    f32 z = cam->zoom;
     // slow parallax drift; wraps so the body always comes back
     f32 span = (f32)screenW * 1.6f;
-    f32 sx = (f32)screenW * p->planetU - fmodf(cam->x * 0.004f * z, span);
+    // v8: the drift rate is WORLD-anchored (was * z — the body shifted with
+    // zoom, caught by --selftest-zoom)
+    f32 sx = (f32)screenW * p->planetU - fmodf(cam->x * 0.004f, span);
     if (sx < -200.0f) sx += span;
+    {   // v8 zoom registry: the celestial body is a sky object too
+        Rectangle cr;
+        if (nf_dbg_active() &&
+            sky_celestial_rect(cam, screenW, screenH, &cr))
+            nf_dbg_rec(nf_dbg_id('S', 0), cr.x, cr.y, cr.width);
+    }
     if (sx > (f32)screenW + 200.0f) sx -= span;
     f32 sy = (f32)screenH * p->planetV;
 

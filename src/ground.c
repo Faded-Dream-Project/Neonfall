@@ -281,6 +281,9 @@ void ground_draw_props(const World *w, const CameraState *cam,
         if ((hsh & 3) == 0) continue;    // not every slot has a crane
         f32 cx = c * 1400.0f + (hsh & 255);
         f32 mastH = 190.0f + (hsh >> 8 & 63);
+        if (nf_dbg_active())
+            nf_dbg_rec(nf_dbg_id('O', (u32)c * 4u), vx(&v, cx), vy(&v, base),
+                       mastH * v.zoom);
         Color steel = (Color){ 74, 82, 96, 255 };
         int sx = (int)vx(&v, cx);
         int sy = (int)vy(&v, base);

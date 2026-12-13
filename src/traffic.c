@@ -211,6 +211,8 @@ void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
         f32 sy = view.origin.y + (y - CARTYPE[c->type].hOff) * z;
         f32 sw = car_len(c) * z;
         f32 sh = CARTYPE[c->type].hgt * z;
+        if (nf_dbg_active())
+            nf_dbg_rec(nf_dbg_id('C', (u32)i), sx, sy, sw);
         if (sx > screenW || sx + sw < 0.0f || sy > screenH || sy + sh < 0.0f) continue;
         nf_stats_add(NF_ST_CARS, 1);
         int dir = lane_dir(l, c->lane);

@@ -1058,6 +1058,14 @@ void billboards_draw(Billboards *b, const World *w, const CameraState *cam,
         t.fs *= z;
         t.brandFs *= z;
         if (bb->text[0] != '\0' && t.fs >= 16.0f) nf_stats_add(NF_ST_ADS16, 1);
+        // v8 zoom registry: panel anchor + font size (text offset and size
+        // must scale linearly with the panel across zooms)
+        if (nf_dbg_active()) {
+            nf_dbg_rec(nf_dbg_id('A', (u32)i), info.screen.x, info.screen.y,
+                       info.screen.width);
+            nf_dbg_rec(nf_dbg_id('T', (u32)i), info.screen.x,
+                       info.screen.y + bb_kind_pad(bb->kind) * z, t.fs);
+        }
         // v5 audit: every text of this ad must fit the panel (scrolling
         // kinds are width-exempt — their window is scissored by design)
         nf_text_push_container(

@@ -170,6 +170,12 @@ static void draw_sil_layer(const SilLayer *l, const CameraState *cam, const Env 
         const SilItem *it = &l->items[i];
         if (it->x > vis.x + vis.w + 100.0f) break;
         nf_stats_add(NF_ST_SIL, 1);
+        if (nf_dbg_active())
+            nf_dbg_rec(nf_dbg_id('I',
+                                 (u32)(l->parallax * 100.0f) * 100000u +
+                                 (u32)i),
+                       origin.x + it->x * zoom, origin.y + it->y * zoom,
+                       it->w * zoom);
 
         Color col;
         if (l->parallax < 0.2f)       col = (Color){ 12, 9, 26, 255 };
@@ -403,6 +409,9 @@ static void draw_foreground(const CameraState *cam, int screenW, int screenH, f3
         f32 x = i * cell + (h & 63) * 5.0f;
         f32 sx = origin.x + x * zoom;
         f32 syBase = origin.y + baseY * zoom;
+        if (nf_dbg_active())
+            nf_dbg_rec(nf_dbg_id('O', (u32)i + 1000000u), sx, syBase,
+                       zoom);   // size field unused: props are hash-shaped
 
         switch ((h >> 4) & 3) {
         case 0: {  // junction box with hazard stripe + status LED

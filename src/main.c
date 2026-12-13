@@ -287,6 +287,110 @@ static int selftest_world(int seeds) {
 }
 
 // ---------------------------------------------------------------------------
+// --selftest-zoom: ZOOM-STABILITY gate (v8 item 2). With a fixed camera,
+// renders the full world at zooms 0.5 / 0.75 / 1.0 / 1.5. The debug draw
+// registry records every drawn object (buildings, silhouettes, ads + their
+// text anchors, pillars, lamps, cars, people, props, sky objects) with a
+// stable id and its screen anchor. For every id seen at ALL zooms:
+//   (screen - screenCenter) / zoom  must be the same at every zoom (1 px),
+//   and its recorded size must scale linearly (size / zoom constant).
+// Animated classes are frozen (app.time fixed, no update step between
+// renders), so a mismatch is a real anchoring bug, not motion.
+static int selftest_zoom(App *app) {
+    static const f32 ZOOMS[4] = { 0.5f, 0.75f, 1.0f, 1.5f };
+    static DbgRec tab[4][NF_DBG_MAX];
+    int fails = 0, totalChecked = 0;
+
+    App tmp = *app;
+    tmp.hud.visible = false;
+    tmp.hud.bootT = 99.0f;
+    tmp.hud.paused = false;
+
+    for (int sc = 0; sc < NF_SCENERY_COUNT; sc++) {
+        app_switch_scenery(&tmp, sc);
+        env_set_tod(&tmp.env, TOD_NIGHT);
+        env_set_weather(&tmp.env, WX_CLEAR);
+        env_set_season(&tmp.env, SE_SUMMER);
+        env_update(&tmp.env, &tmp.world, &tmp.cam,
+                   (f32)tmp.screenW, (f32)tmp.screenH, 10.0f, 0.0f);
+
+        int cnt[4] = { 0, 0, 0, 0 };
+        for (int zi = 0; zi < 4; zi++) {
+            CameraState cam = { 0 };
+            cam.x = tmp.world.districts[3].x0 + 260.0f;
+            cam.y = NF_Y_STREET - 110.0f;
+            cam.zoom = cam.targetZoom = ZOOMS[zi];
+            f32 vw = (f32)tmp.screenW / cam.zoom;
+            cam.x = nf_clampf(cam.x, vw * 0.5f, NF_WORLD_W - vw * 0.5f);
+            tmp.cam = cam;
+            tmp.time = 3.0f;   // frozen for every render
+            nf_dbg_begin();
+            render_world(&tmp);
+            nf_dbg_end();
+            cnt[zi] = nf_dbg_count();
+            if (cnt[zi] >= NF_DBG_MAX) cnt[zi] = NF_DBG_MAX;
+            memcpy(tab[zi], nf_dbg_rec_at(0), sizeof(DbgRec) * (size_t)cnt[zi]);
+        }
+
+        int checked = 0;
+        for (int a = 0; a < cnt[0]; a++) {
+            const DbgRec *r0 = &tab[0][a];
+            const DbgRec *m[3];
+            bool all = true;
+            for (int zi = 1; zi < 4 && all; zi++) {
+                m[zi - 1] = NULL;
+                for (int b = 0; b < cnt[zi]; b++) {
+                    if (tab[zi][b].id == r0->id) {
+                        m[zi - 1] = &tab[zi][b];
+                        break;
+                    }
+                }
+                if (!m[zi - 1]) all = false;
+            }
+            if (!all) continue;
+            checked++;
+            bool sky = (r0->id >> 24) == (u32)(u8)'S';
+            // world objects: (screen - center) / zoom is the world position
+            // relative to the camera — constant across zooms. Sky objects
+            // ('S': moon/planet backdrop) are screen-anchored by design —
+            // their SCREEN anchor must be constant instead.
+            f32 n0x = sky ? r0->sx
+                          : (r0->sx - (f32)tmp.screenW * 0.5f) / ZOOMS[0];
+            f32 n0y = sky ? r0->sy
+                          : (r0->sy - (f32)tmp.screenH * 0.5f) / ZOOMS[0];
+            f32 n0z = sky ? r0->sz : r0->sz / ZOOMS[0];
+            for (int zi = 1; zi < 4; zi++) {
+                const DbgRec *rz = m[zi - 1];
+                f32 nx = sky ? rz->sx
+                             : (rz->sx - (f32)tmp.screenW * 0.5f) / ZOOMS[zi];
+                f32 ny = sky ? rz->sy
+                             : (rz->sy - (f32)tmp.screenH * 0.5f) / ZOOMS[zi];
+                f32 nz = sky ? rz->sz : rz->sz / ZOOMS[zi];
+                if (fabsf(nx - n0x) > 1.0f || fabsf(ny - n0y) > 1.0f ||
+                    fabsf(nz - n0z) > 1.0f) {
+                    printf("FAIL scenery %d: id %08x (class %c) drifts with "
+                           "zoom (zoom %.2f: dx %.2f dy %.2f dsz %.2f)\n",
+                           sc, r0->id, (int)(r0->id >> 24), ZOOMS[zi],
+                           fabsf(nx - n0x), fabsf(ny - n0y), fabsf(nz - n0z));
+                    fails++;
+                    break;
+                }
+            }
+        }
+        if (checked < 25) {
+            printf("FAIL scenery %d: only %d objects were comparable at all "
+                   "zooms (registry too sparse)\n", sc, checked);
+            fails++;
+        }
+        totalChecked += checked;
+    }
+    printf("selftest-zoom: %s — %d objects checked across 4 zooms x 5 "
+           "sceneries, anchors stable to 1 px, sizes linear\n",
+           fails == 0 ? "PASS" : "FAILED", totalChecked);
+    return fails == 0 ? 0 : 1;
+}
+
+// ---------------------------------------------------------------------------
 // --selftest-layout: GEOMETRIC quality gate for the ad layer and verticals.
 // 24 camera positions x 3 zooms (0.6 / 1.0 / 1.5) x 2 resolutions = 144
 // views. For every visible ad it asserts:
@@ -1152,7 +1256,7 @@ static int selftest_shots(App *app, const char *outdir) {
 
 static void parse_args(App *app, int argc, char **argv, bool *randomSeed,
                        int *worldSeeds, bool *worldOnly, bool *layoutOnly,
-                       bool *adsOnly, bool *diffOnly) {
+                       bool *adsOnly, bool *diffOnly, bool *zoomOnly) {
     (void)app;   // --selftest-shots writes into app->shotsDir
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
@@ -1174,6 +1278,8 @@ static void parse_args(App *app, int argc, char **argv, bool *randomSeed,
             *adsOnly = true;
         } else if (strcmp(argv[i], "--selftest-diff") == 0) {
             *diffOnly = true;
+        } else if (strcmp(argv[i], "--selftest-zoom") == 0) {
+            *zoomOnly = true;
         } else if (strcmp(argv[i], "--selftest-shots") == 0 && i + 1 < argc) {
             snprintf(app->shotsDir, sizeof(app->shotsDir), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--selftest-budget") == 0) {
@@ -1209,8 +1315,9 @@ int main(int argc, char **argv) {
     bool layoutOnly = false;
     bool adsOnly = false;
     bool diffOnly = false;
+    bool zoomOnly = false;
     parse_args(&app, argc, argv, &randomSeed, &worldSeeds, &worldOnly,
-               &layoutOnly, &adsOnly, &diffOnly);
+               &layoutOnly, &adsOnly, &diffOnly, &zoomOnly);
 
     // headless world validation needs no window
     if (worldOnly) return selftest_world(worldSeeds);
@@ -1279,6 +1386,18 @@ int main(int argc, char **argv) {
     }
     if (diffOnly) {
         int rc = selftest_diff(&app);
+        env_shutdown(&app.env);
+        sky_shutdown();
+        traffic_destroy(app.traffic);
+        people_destroy(app.people);
+        billboards_destroy(app.bills);
+        nf_font_shutdown();
+        CloseWindow();
+        world_free(&app.world);
+        return rc;
+    }
+    if (zoomOnly) {
+        int rc = selftest_zoom(&app);
         env_shutdown(&app.env);
         sky_shutdown();
         traffic_destroy(app.traffic);

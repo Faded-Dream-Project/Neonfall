@@ -750,6 +750,9 @@ void buildings_draw(const World *w, const CameraState *cam, int screenW, int scr
         if (b->x > x1) break;
         const District *d = &w->districts[b->district];
         nf_stats_add(NF_ST_BUILDINGS, 1);
+        if (nf_dbg_active())
+            nf_dbg_rec(nf_dbg_id('B', (u32)i), vx(v, b->x), vy(v, b->y + b->h),
+                       b->w * zoom);
         Tier tiers[3];
         int nTiers = build_tiers(b, tiers, 3);
         if (nTiers == 0) continue;
