@@ -192,8 +192,101 @@ void traffic_update(Traffic *t, const World *w, const CameraState *cam,
     }
 }
 
+// ---------------------------------------------------------------------------
+// v9: VEHICLE LIGHTS — every lit vehicle shows TWO headlights and TWO
+// taillights (the near light plus a far-side light offset a couple of world
+// px up/behind: a small perspective cheat so both read at every zoom), and
+// EACH headlight casts its own beam cone (the far beam dimmer) plus a light
+// pool on the road; taillights glow red (brighter when braking) with a
+// faint red wash behind. Applies to road cars, hover pods, cargo drones,
+// ore crawlers and snowcats; the ferry is a boat (cabin windows + mast
+// beacon instead). Beam strength follows the time of day (night = strong).
+typedef struct { Vector2 origin; f32 zoom; } TView;
+
+static void draw_vehicle_lights(const TView *view, const Car *c, int dir,
+                                f32 sx, f32 sy, f32 sw, f32 sh, f32 night,
+                                bool fly, u32 idx) {
+    f32 z = view->zoom;
+    f32 hly = sy + sh * 0.3f;
+    f32 hly2 = sy + sh * 0.7f;
+    f32 frontX = dir > 0 ? sx + sw - 2.0f * z : sx;
+    f32 rearX = dir > 0 ? sx : sx + sw - 2.0f * z;
+    f32 farDX = -dir * 2.5f * z;      // far-side light: behind + above
+    f32 farDY = -2.0f * z;
+    Color head = nf_fade((Color){ 255, 244, 200, 255 }, (u8)(235 * night));
+    Color headFar = nf_fade((Color){ 255, 244, 200, 255 }, (u8)(140 * night));
+    Color headGlow = nf_fade((Color){ 255, 230, 160, 255 }, (u8)(70 * night));
+    Color tail = nf_fade((Color){ 255, 40, 40, 255 }, (u8)(235 * night));
+    u8 tailA = (u8)((c->speed < c->targetSpeed * 0.8f ? 235.0f : 120.0f)
+                    * night);
+    f32 beamLen = 26.0f * z;
+
+    // -- headlights: 2 near cores + 2 far cores, each with a soft glow --
+    nf_globj_object(nf_dbg_id('c', idx));
+    for (int k = 0; k < 2; k++) {
+        f32 ly = k ? hly2 : hly;
+        DrawRectangle((int)(frontX + farDX - z), (int)(ly + farDY),
+                      (int)(2 * z + 1), (int)(2 * z + 1), headFar);
+        DrawRectangle((int)(frontX - z * 0.5f), (int)(ly - z * 0.5f),
+                      (int)(3 * z + 1), (int)(3 * z + 1), headGlow);
+        DrawRectangle((int)frontX, (int)ly, (int)(2 * z + 1),
+                      (int)(2 * z + 1), head);
+    }
+    // -- each headlight casts its own beam cone (near brighter, far dimmer)
+    DrawTriangle((Vector2){ frontX + farDX, hly + farDY },
+                 (Vector2){ frontX + dir * beamLen + farDX,
+                            hly + farDY - 4 * z },
+                 (Vector2){ frontX + dir * beamLen + farDX,
+                            hly + farDY + 6 * z },
+                 nf_fade((Color){ 255, 244, 200, 255 },
+                         (u8)(18 * night)));
+    DrawTriangle((Vector2){ frontX, hly },
+                 (Vector2){ frontX + dir * beamLen, hly - 4 * z },
+                 (Vector2){ frontX + dir * beamLen, hly + 6 * z },
+                 nf_fade((Color){ 255, 244, 200, 255 }, (u8)(30 * night)));
+
+    // -- taillights: 2 near + 2 far, with a faint red wash on the road --
+    nf_globj_object(nf_dbg_id('t', idx));
+    for (int k = 0; k < 2; k++) {
+        f32 ly = k ? hly2 : hly;
+        DrawRectangle((int)(rearX + farDX - z), (int)(ly + farDY),
+                      (int)(2 * z + 1), (int)(2 * z + 1),
+                      nf_fade(tail, (u8)(tailA / 2)));
+        DrawRectangle((int)rearX, (int)ly, (int)(2 * z + 1),
+                      (int)(2 * z + 1), nf_fade(tail, tailA));
+    }
+
+    // -- ground pool + brake wash (flying pods: beams only, no pool) --
+    nf_globj_object(nf_dbg_id('p', idx));
+    if (!fly) {
+        DrawRectangle((int)(frontX + dir * 5.0f * z), (int)(sy + sh + 1),
+                      (int)(16.0f * z) + 1, (int)(2.5f * z) + 1,
+                      nf_fade((Color){ 255, 230, 170, 255 },
+                              (u8)(46 * night)));
+        DrawRectangle((int)(rearX - dir * 9.0f * z), (int)(sy + sh + 1),
+                      (int)(12.0f * z) + 1, (int)(2.0f * z) + 1,
+                      nf_fade((Color){ 255, 60, 40, 255 },
+                              (u8)((c->speed < c->targetSpeed * 0.8f
+                                        ? 60.0f : 24.0f) * night)));
+    }
+    nf_globj_object(0);
+}
+
+bool traffic_car_lit(const Traffic *t, int idx) {
+    if (idx < 0 || idx >= NF_CARS_MAX) return false;
+    const Car *c = &t->cars[idx];
+    return c->active && c->level != 4;   // the ferry is a boat: no lights
+}
+
+bool traffic_car_flying(const Traffic *t, int idx) {
+    if (idx < 0 || idx >= NF_CARS_MAX) return false;
+    return t->cars[idx].level == 3;      // hover pods: beams, no road pool
+}
+
 void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
                   int screenW, int screenH, f32 time, const Env *env) {
+    nf_globj_object(0);   // v9: never inherit another section's tag
+
     (void)w;
     // vehicles carry their own power; headlights just matter more at night
     f32 night = 0.15f + 0.85f * env->windows;
@@ -206,6 +299,7 @@ void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
         const Car *c = &t->cars[i];
         if (!c->active) continue;
         const LevelDef *l = &LEVELS[c->level];
+        nf_globj_object(nf_dbg_id('C', (u32)i));   // v9 draw-level tag
         f32 y = lane_y(l, c->lane) + (c->level == 3 ? sinf(time * 2.0f + c->bob) * 3.0f : 0.0f);
         f32 sx = view.origin.x + (c->x - car_len(c) * 0.5f) * z;
         f32 sy = view.origin.y + (y - CARTYPE[c->type].hOff) * z;
@@ -245,10 +339,12 @@ void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
                       (Color){ 20, 26, 38, 255 });
 
         if (c->level == 3) {
-            // hover glow under the pod
+            // hover glow under the pod, then full lights (beams, no pool)
             DrawRectangle((int)(sx + sw * 0.2f), (int)(sy + sh + 1),
                           (int)(sw * 0.6f), (int)(2.5f * z + 0.5f),
                           nf_fade((Color){ 120, 220, 255, 255 }, (u8)(160 * night)));
+            draw_vehicle_lights((const TView *)&view, c, dir, sx, sy, sw,
+                                sh, night, true, (u32)i);
             continue;
         }
         if (c->level == 4) {
@@ -271,6 +367,17 @@ void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
                                   (int)(sy + sh * 0.35f),
                                   (int)(4.0f * z) + 1, (int)(3.0f * z) + 1, win);
             }
+            // mast beacon: a boat carries no headlights, never nothing
+            bool mastOn = fmodf(time * 1.1f + c->bob, 1.4f) < 0.7f;
+            DrawRectangle((int)(sx + sw * 0.49f), (int)(sy - 10.0f * z),
+                          (int)(2.0f * z) + 1, (int)(4.0f * z) + 1,
+                          (Color){ 30, 34, 46, 255 });
+            DrawCircle((int)(sx + sw * 0.5f), (int)(sy - 10.0f * z),
+                       nf_maxf(1.5f, 2.5f * z),
+                       mastOn ? nf_fade((Color){ 255, 235, 190, 255 },
+                                        (u8)(220 * night))
+                              : nf_fade((Color){ 255, 200, 120, 255 },
+                                        (u8)(70 * night)));
             // wake
             DrawLine((int)(sx - 26.0f * z), (int)(sy + sh + 2),
                      (int)sx, (int)(sy + sh + 2),
@@ -299,6 +406,8 @@ void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
                          (int)(sw * 0.12f) + 1, (int)(5.0f * z) + 1,
                          nf_fade((Color){ 255, 120, 60, 255 },
                                  (u8)(200 * night)));
+            draw_vehicle_lights((const TView *)&view, c, dir, sx, sy, sw,
+                                sh, night, true, (u32)i);
             continue;
         }
         if (c->type == 7) {
@@ -319,6 +428,8 @@ void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
             DrawRectangle((int)(sx + sw * 0.60f), (int)(sy - 6.0f * z), 3, 3,
                           on ? (Color){ 255, 170, 60, 235 }
                              : (Color){ 120, 80, 30, 120 });
+            draw_vehicle_lights((const TView *)&view, c, dir, sx, sy, sw,
+                                sh, night, false, (u32)i);
             continue;
         }
         if (c->type == 8) {
@@ -331,26 +442,14 @@ void traffic_draw(const Traffic *t, const World *w, const CameraState *cam,
                           (int)(sw * 0.3f), (int)(3.0f * z) + 1,
                           nf_fade((Color){ 255, 220, 150, 255 },
                                   (u8)(220 * night)));
+            draw_vehicle_lights((const TView *)&view, c, dir, sx, sy, sw,
+                                sh, night, false, (u32)i);
             continue;
         }
 
-        // headlights (front of travel direction), taillights (rear)
-        Color head = nf_fade((Color){ 255, 244, 200, 255 }, (u8)(235 * night));
-        Color tail = nf_fade((Color){ 255, 40, 40, 255 }, (u8)(235 * night));
-        f32 hly = sy + sh * 0.3f;
-        f32 frontX = dir > 0 ? sx + sw - 2.0f * z : sx;
-        f32 rearX = dir > 0 ? sx : sx + sw - 2.0f * z;
-        DrawRectangle((int)frontX, (int)hly, (int)(2 * z + 1), (int)(2 * z + 1), head);
-        DrawRectangle((int)frontX, (int)(sy + sh * 0.7f), (int)(2 * z + 1), (int)(2 * z + 1), head);
-        // headlight cone
-        DrawTriangle((Vector2){ frontX, hly },
-                     (Vector2){ frontX + dir * 26 * z, hly - 4 * z },
-                     (Vector2){ frontX + dir * 26 * z, hly + 6 * z },
-                     nf_fade((Color){ 255, 244, 200, 255 }, (u8)(26 * night)));
-        u8 tailA = (u8)((c->speed < c->targetSpeed * 0.8f ? 235.0f : 120.0f) * night);
-        DrawRectangle((int)rearX, (int)hly, (int)(2 * z + 1), (int)(2 * z + 1),
-                      nf_fade(tail, tailA));
-        DrawRectangle((int)rearX, (int)(sy + sh * 0.7f), (int)(2 * z + 1), (int)(2 * z + 1),
-                      nf_fade(tail, tailA));
+        // v9: shared light pass — 2 headlights + 2 taillights, 2 beams,
+        // road pool + brake wash
+        draw_vehicle_lights((const TView *)&view, c, dir, sx, sy, sw, sh,
+                            night, false, (u32)i);
     }
 }

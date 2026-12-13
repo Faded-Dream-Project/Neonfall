@@ -86,11 +86,12 @@ static void gobj_merge(float x0, float y0, float x1, float y1) {
             if (y0 < GOBJ.rec[i].y0) GOBJ.rec[i].y0 = y0;
             if (x1 > GOBJ.rec[i].x1) GOBJ.rec[i].x1 = x1;
             if (y1 > GOBJ.rec[i].y1) GOBJ.rec[i].y1 = y1;
+            GOBJ.rec[i].count++;
             return;
         }
     }
     if (GOBJ.count >= 4096) return;
-    GOBJ.rec[GOBJ.count++] = (GlObjRec){ GOBJ.cur, x0, y0, x1, y1 };
+    GOBJ.rec[GOBJ.count++] = (GlObjRec){ GOBJ.cur, x0, y0, x1, y1, 1 };
 }
 
 // Real draw-call estimation: raylib batches all shape/text draws into one

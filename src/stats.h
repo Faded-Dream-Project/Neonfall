@@ -40,6 +40,7 @@ int  nf_stats_get(int slot);
 typedef struct GlObjRec {
     uint32_t id;
     float x0, y0, x1, y1;   // union bbox of all primitives, screen px
+    int count;              // how many primitives merged into this record
 } GlObjRec;
 
 void           nf_globj_begin(void);        // clear + activate capture

@@ -13,6 +13,11 @@ Traffic *traffic_create(void);
 void traffic_destroy(Traffic *t);
 void traffic_reset(Traffic *t);   // scenery switch: respawn the whole pool
 
+// v9: test accessors — is pool slot idx an ACTIVE LIT vehicle (ferry=false)
+// and is it a ground vehicle (pool on the road applies)?
+bool traffic_car_lit(const Traffic *t, int idx);
+bool traffic_car_flying(const Traffic *t, int idx);
+
 // visible-vehicle type histogram (structure profiling for --selftest-diff)
 struct CameraState;
 int traffic_visible_types(const Traffic *t, const struct CameraState *cam,

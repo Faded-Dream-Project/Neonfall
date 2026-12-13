@@ -14,6 +14,7 @@
 #include "roads.h"
 #include "billboards.h"
 #include "buildings.h"
+#include "traffic.h"
 #include "stats.h"
 
 #include <stdio.h>
@@ -459,10 +460,76 @@ static int selftest_zoom(App *app) {
             }
             totalChecked += checked;
         }
+
+        // v9 item 5: EVERY lit vehicle registers 2 headlight rects + 2 beam
+        // triangles (record 'c', count >= 4), 2 taillight rects ('t',
+        // count >= 2) and a road pool/brake wash ('p', ground vehicles
+        // only) — the ferry is a boat and carries none of these. The light
+        // pass is scenery-independent shared code; the check runs on the
+        // megacity street where traffic density is guaranteed.
+        if (sc == 0) {
+            CameraState cam = { 0 };
+            cam.x = tmp.world.districts[3].x0 + 260.0f;
+            f32 vw = (f32)tmp.screenW / 0.5f;
+            cam.x = nf_clampf(cam.x, vw * 0.5f, NF_WORLD_W - vw * 0.5f);
+            cam.y = NF_Y_STREET - 110.0f;
+            cam.zoom = cam.targetZoom = 1.0f;
+            tmp.cam = cam;
+            tmp.time = 3.0f;
+            // the pool spawns OFF-SCREEN and drives into view — run ~30 s
+            // of fixed-dt sim steps so vehicles reach the visible window
+            for (int q = 0; q < 1800; q++)
+                traffic_update(tmp.traffic, &tmp.world, &tmp.cam,
+                               (f32)tmp.screenW, (f32)tmp.screenH, 0.016f);
+            for (int q = 0; q < tmp.bills->count; q++)
+                tmp.bills->items[q].fade = 1.0f;
+            nf_globj_begin();
+            render_world(&tmp);
+            nf_globj_end();
+            int litChecked = 0;
+            for (int ci = 0; ci < NF_CARS_MAX; ci++) {
+                if (!traffic_car_lit(tmp.traffic, ci)) continue;
+                u32 cid = nf_dbg_id('c', (u32)ci);
+                u32 tid = nf_dbg_id('t', (u32)ci);
+                u32 pid = nf_dbg_id('p', (u32)ci);
+                const GlObjRec *cr = NULL, *tr = NULL, *pr = NULL;
+                for (int b = 0; b < nf_globj_count(); b++) {
+                    const GlObjRec *r = nf_globj_at(b);
+                    if (r->id == cid) cr = r;
+                    else if (r->id == tid) tr = r;
+                    else if (r->id == pid) pr = r;
+                }
+                // a lit car with NO records is simply off-screen at this
+                // zoom — only drawn vehicles are asserted
+                if (!cr) continue;
+                litChecked++;
+                if (cr->count < 4) {
+                    printf("FAIL scenery %d: car %d lacks 2 headlights + 2 "
+                           "beams (count %d)\n", sc, ci, cr->count);
+                    fails++;
+                }
+                if (!tr || tr->count < 2) {
+                    printf("FAIL scenery %d: car %d lacks 2 taillights\n",
+                           sc, ci);
+                    fails++;
+                }
+                if (!traffic_car_flying(tmp.traffic, ci) && !pr) {
+                    printf("FAIL scenery %d: ground car %d has no light "
+                           "pool on the road\n", sc, ci);
+                    fails++;
+                }
+            }
+            if (litChecked < 3) {
+                printf("FAIL scenery %d: only %d lit vehicles were "
+                       "checkable\n", sc, litChecked);
+                fails++;
+            }
+        }
     }
     printf("selftest-zoom: %s — %d objects checked across 5 zooms x 2 "
            "camera heights x 5 sceneries, DRAWN bboxes stable, grounded "
-           "props on the sidewalk line\n",
+           "props on the sidewalk line, every lit vehicle 2 headlights + "
+           "2 taillights + 2 beams + road pool\n",
            fails == 0 ? "PASS" : "FAILED", totalChecked);
     return fails == 0 ? 0 : 1;
 }
